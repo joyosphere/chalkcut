@@ -43,8 +43,9 @@ int nvs_set_str(int s, const char *k, const char *v) {
     return 0;
 }
 int nvs_commit(int s) { assert(!sent && !saved); saved = true; return s; }
-#define usb_host_endpoint_halt(d, ep) ((void)(d), (void)(ep), ++halts, fault == HALT)
-#define usb_host_endpoint_flush(d, ep) ((void)(d), (void)(ep), ++flushes, fault == FLUSH)
+static int halted_ep, flushed_ep;
+#define usb_host_endpoint_halt(d, ep) ((void)(d), halted_ep = (ep), ++halts, fault == HALT)
+#define usb_host_endpoint_flush(d, ep) ((void)(d), flushed_ep = (ep), ++flushes, fault == FLUSH)
 int usb_host_client_handle_events(int, TickType_t);
 int usb_host_transfer_submit(usb_transfer_t *t) {
     assert(saved);

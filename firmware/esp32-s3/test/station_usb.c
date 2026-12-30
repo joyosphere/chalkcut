@@ -5,8 +5,9 @@
 #define usb_host_transfer_submit(t) (transfer = (t), usb_host_transfer_submit(t))
 static int events(int c, TickType_t ticks) {
     assert(ticks <= 1);
-    if (fault == SHORT) {
-        transfer->actual_num_bytes = transfer->num_bytes - 1;
+    if (fault == SHORT || fault == FAIL) {
+        transfer->status = fault == FAIL;
+        transfer->actual_num_bytes = transfer->num_bytes - (fault == SHORT);
         transfer->callback(transfer);
         return ESP_OK;
     }
@@ -30,6 +31,7 @@ static void boot(void) {
     station_port = (StationPort){.in=&rx, .out=&outgoing};
     saved = true;
     fault = reads = writes = halts = flushes = 0;
+    halted_ep = flushed_ep = 0;
     status_out = now = 5000000000;
     end = now + 3000000;
 }
@@ -42,7 +44,12 @@ static void cancellation(int cause) {
     bytes[0] = 2;
     TEST(busy_out, !station_usb.submit(bytes, 1, 0, end) && writes == 1);
     fault = cause;
-    if (cause) {
+    if (cause == GONE) {
+        station_port.gone = true;
+        TEST(lost_after_submit, station_usb.poll(end) == OUT_FAILED && halts == 1 && flushes == 1);
+    } else if (cause == FAIL) {
+        TEST(bad_status, station_usb.poll(end) == OUT_FAILED && halts == 1 && flushes == 1);
+    } else if (cause) {
         TEST(failure, station_usb.poll(end) == OUT_FAILED && halts == 1 && flushes == 1);
     } else {
         now = end - 1;
@@ -50,9 +57,10 @@ static void cancellation(int cause) {
         now++;
         TEST(expiry, station_usb.now() == end && halts == 1 && flushes == 1);
     }
+    TEST(out_endpoint, halted_ep == 1 && flushed_ep == 1);
     TEST(no_retry, !station_usb.submit(bytes, 1, 0, end+100) && writes == 1);
     TEST(retained, outgoing.callback && outgoing.data_buffer[0] == 1 && outgoing.num_bytes == 256);
-    if (outgoing.callback && cause != SHORT) outgoing.callback(&outgoing);
+    if (outgoing.callback && cause != SHORT && cause != FAIL) outgoing.callback(&outgoing);
     TEST(once, station_usb.poll(end) == OUT_FAILED && halts == 1 && flushes == 1);
     TEST(stopped, !station_usb.submit(bytes, 1, 0, end+100) && writes == 1);
 }
@@ -79,7 +87,41 @@ static void exchange(bool extra) {
     TEST(old_reply, station_usb.receive(end, &p) && p.size == 1 && p.source == 0 && reads == 3);
 }
 
+enum Origin { UNANSWERED, EARLY_IN, SAME_TIME };
+static void origin(enum Origin scenario) {
+    boot();
+    StationPacket p = {0};
+    next = (Packet[]){{100, HV}, {0}};
+    TEST(sent, station_usb.submit("x", 1, 0, end) && station_usb.poll(end) == OUT_DONE);
+    TEST(clean_start, station_usb.receive(end, &p) && p.size == sizeof HV - 1 && !io.parser.used);
+    int64_t started = now;
+    if (scenario == EARLY_IN) TEST(before_query, station_usb.receive(end, &p) && !p.bytes);
+    TEST(first_query, station_usb.submit("~HS", 3, 1, end) && station_usb.poll(end) == OUT_DONE);
+    if (scenario == UNANSWERED) {
+        TEST(second_query, station_usb.submit("~HS", 3, 2, end) && station_usb.poll(end) == OUT_DONE);
+        now++;
+    }
+    TEST(empty_parser, !io.parser.used && !io.buffered);
+    if (scenario == EARLY_IN) {
+        now++;
+        rx.data_buffer[0] = 2;
+        rx.actual_num_bytes = 1;
+        rx.callback(&rx);
+        TEST(early_in, station_usb.receive(end, &p) && p.size == 1 && !p.source && io.submitted == started);
+    } else {
+        next = (Packet[]){{100, "\002"}, {0}};
+        if (scenario == SAME_TIME) TEST(same_tick, station_usb.receive(end, &p) && !p.bytes);
+        if (scenario == SAME_TIME) TEST(same_time, station_usb.receive(end, &p) && p.size == 1 && !p.source);
+        else TEST(unanswered, station_usb.receive(end, &p) && p.size == 1 && !p.source);
+    }
+}
+
 int main(void) {
+    origin(UNANSWERED);
+    origin(EARLY_IN);
+    origin(SAME_TIME);
+    cancellation(GONE);
+    cancellation(FAIL);
     cancellation(0);
     cancellation(SERVICE);
     cancellation(SHORT);
