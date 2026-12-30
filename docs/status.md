@@ -207,6 +207,8 @@ NFC 현장 접수와 새 마커 판독은 아직 구현·검증하지 않았다.
 
 2026-12-30 21:12 KST · [엔진 워크플로](harness.md#검사-범위)가 이름을 적은 시험 파일 네 개의 253건을 모두 실행하고, 허용하지 않은 시험을 건너뛰면 실패한다. [PR #4](https://github.com/joyosphere/chalkcut/pull/4)로 병합했다(`def5b3e`). 마지막 커밋의 [작업](https://github.com/joyosphere/chalkcut/actions/runs/52746537542/job/163252565411)은 `ubuntu-26.04-arm`에서 253건을 건너뛰지 않고 통과했고 `exposure`도 통과했다. `api`와 `verify`는 경로 조건에 해당하지 않아 실행되지 않았다. 밝기 비교의 여유가 없는 시험, x86-64, PyAV의 사용 중단 예정 속성, CI가 실행하지 않는 시험 파일은 [CI1](open-issues.md)에 남아 있다.
 
+2026-12-30 22:31 KST · 실행기는 `expectedFailure`로 표시한 실패와 시험이 하나도 없는 파일도 [이름을 알리고 실패시킨다](history/2026-12-30.md#엔진-시험의-결과-판정). 워크플로가 이름을 적은 네 파일에는 여기에 걸리는 시험이나 파일이 없어서 253건이 그대로 통과한다. 로컬에서 확인한 변경이며 `ci/engine-suite-results` 브랜치의 PR에서 엔진 워크플로의 결과를 확인하고 병합하는 일이 남았다.
+
 ## 병합한 태그의 노출 검사
 
 2026-12-30 21:39 KST · [노출 검사](harness.md#노출-검사)는 서명한 태그를 병합한 커밋의 `mergetag` 머리말에만 남은 금지 값도 찾는다. [PR #5](https://github.com/joyosphere/chalkcut/pull/5)로 병합했고(`7d89f91`), `exposure`와 `verify` 두 건(Ubuntu, macOS)이 통과했다. `api`와 `Engine unit tests`는 경로 조건에 해당하지 않아 실행되지 않았다. 훅과 CI 검사의 시험은 어느 워크플로도 실행하지 않아 [로컬에서만 확인했으며](history/2026-12-30.md#병합한-태그의-노출-검사) [CI3](open-issues.md)에 남아 있다. 서명 블록의 base64 줄은 계속 읽지 않는다. 설치된 훅 파일의 내용은 그대로이므로 다시 설치하지 않아도 된다.

@@ -8,6 +8,8 @@ RUNNER = Path(__file__).with_name("run_suites.py")
 PASSING = "import unittest\n\n\nclass Sample(unittest.TestCase):\n    def test_runs(self):\n        pass\n"
 SKIPPED = PASSING + "\n    @unittest.skip('needs a camera')\n    def test_camera(self):\n        pass\n"
 CAMERA = "test_sample.Sample.test_camera"
+EXPECTED = PASSING + "\n    @unittest.expectedFailure\n    def test_known(self):\n        self.fail('broken')\n"
+KNOWN = "test_sample.Sample.test_known"
 
 
 class RunSuitesTests(unittest.TestCase):
@@ -55,11 +57,45 @@ class RunSuitesTests(unittest.TestCase):
         self.write("test_sample.py", PASSING.replace("pass", "self.fail('broken')"))
         self.assertNotEqual(self.run_suites("test_sample.py")[0], 0)
 
+    def test_expected_failure_fails_and_is_named(self):
+        self.write("test_sample.py", EXPECTED)
+        for allowed in ([], ["--allow-skip", KNOWN]):
+            code, log = self.run_suites(*allowed, "test_sample.py")
+            self.assertNotEqual(code, 0, log)
+            self.assertIn(f"Expected failure: {KNOWN}\n", log)
+
+    def test_unexpected_success_fails(self):
+        self.write("test_sample.py", EXPECTED.replace("self.fail('broken')", "pass"))
+        code, log = self.run_suites("test_sample.py")
+        self.assertNotEqual(code, 0, log)
+        self.assertIn(KNOWN, log)
+
     def test_no_test_at_all_fails(self):
         self.write("test_sample.py", "")
         code, log = self.run_suites("test_sample.py")
         self.assertNotEqual(code, 0, log)
         self.assertIn("No tracked engine unit tests ran", log)
+        self.assertIn("No tests: test_sample.py\n", log)
+
+    def test_file_without_tests_fails_and_is_named_beside_a_passing_file(self):
+        self.write("test_sample.py", PASSING)
+        self.write("test_empty.py", "")
+        self.write("test_typo.py", PASSING.replace("test_runs", "check_runs"))
+        code, log = self.run_suites("test_empty.py", "test_sample.py", "test_typo.py")
+        self.assertNotEqual(code, 0, log)
+        self.assertIn("No tests: test_empty.py\n", log)
+        self.assertIn("No tests: test_typo.py\n", log)
+        self.assertNotIn("No tests: test_sample.py", log)
+        self.assertIn("tests=1 skipped=0", log)
+
+    def test_one_run_names_every_problem(self):
+        self.write("test_sample.py", EXPECTED + SKIPPED.removeprefix(PASSING))
+        self.write("test_empty.py", "")
+        code, log = self.run_suites("test_sample.py", "test_empty.py")
+        self.assertNotEqual(code, 0, log)
+        self.assertIn("No tests: test_empty.py\n", log)
+        self.assertIn(f"Skipped: {CAMERA}: needs a camera\n", log)
+        self.assertIn(f"Expected failure: {KNOWN}\n", log)
 
     def test_untracked_suite_fails_instead_of_being_left_out(self):
         self.write("test_sample.py", PASSING)
