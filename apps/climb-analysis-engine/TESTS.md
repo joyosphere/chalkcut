@@ -9,7 +9,7 @@
 - 직접: 워크플로가 [실행기](tests/run_suites.py)에 이름을 넘긴다.
 - 별도 단계: 실행기를 확인하는 시험이므로 실행기보다 먼저 실행한다.
 - 파일 이름: 그 파일이 이 파일의 시험을 불러와 함께 실행한다. 두 번 실행하지 않도록 워크플로에는 적지 않는다.
-- 제외: CI가 실행하지 않는다. 셋째 열에 이유를 적는다.
+- 제외: CI가 실행하지 않는다. 셋째 열에 이유를 적는다. 비워 두거나 `없음`으로 두면 목록 시험이 실패한다.
 
 파일을 추가하거나 옮기거나 지우면 이 표와 워크플로를 같은 변경에서 고친다. 표, 워크플로, Git이 추적하는 파일이 서로 다르면 [목록 시험](tests/test_run_suites.py)이 실패한다. 이 시험은 다른 파일의 시험을 불러온다고 적은 행에서 import가 이어지는지만 확인하므로, 불러온 시험이 실제로 등록됐는지는 실행한 시험 수로 확인한다.
 
@@ -96,7 +96,7 @@ CI가 통과해도 실제 카메라, 현장 영상, 모델의 추론 결과와 m
 | `tests/test_rule_compare.py` | 직접 | 없음 | 5 | 0.7 |
 | `tests/test_run_input_lookup.py` | 직접 | 없음 | 3 | 1.1 |
 | `tests/test_run_manifest.py` | 직접 | 없음 | 9 | 0.6 |
-| `tests/test_run_suites.py` | 별도 단계 | 없음 | 14 | 2.9 |
+| `tests/test_run_suites.py` | 별도 단계 | 없음 | 15 | 2.9 |
 | `tests/test_selection_source.py` | 직접 | 없음 | 6 | 1.1 |
 | `tests/test_source_clock.py` | 직접 | 없음 | 14 | 0.7 |
 | `tests/test_step_capture.py` | 직접 | 없음 | 6 | 1.5 |

@@ -130,6 +130,16 @@ def workflow_suites():
     return [word for word in words if word.endswith(".py")]
 
 
+def table_rows(text):
+    """File, how CI runs it, and the needed tools or the reason, from each row of TESTS.md."""
+    rows = [line.split("|")[1:4] for line in text.splitlines() if line.startswith("| `")]
+    return [(name.strip(" `"), route.strip(), note.strip()) for name, route, note in rows]
+
+
+def left_out_without_reason(rows):
+    return [name for name, route, note in rows if route == "제외" and note in ("", "-", "없음")]
+
+
 class InventoryTests(unittest.TestCase):
     """Compares the tracked test files and the workflow with TESTS.md. Needs no network and no engine package."""
     maxDiff = None
@@ -138,7 +148,7 @@ class InventoryTests(unittest.TestCase):
     def setUpClass(cls):
         tracked = subprocess.check_output(["git", "ls-files"], cwd=ENGINE, text=True).splitlines()
         cls.files = [name for name in tracked if re.fullmatch(r"test_.*\.py|.*_checks\.py", Path(name).name)]
-        cls.rows = re.findall(r"^\| `(\S+\.py)` \| (.+?) \| (.+?) \|", (ENGINE / "TESTS.md").read_text(), re.M)
+        cls.rows = table_rows((ENGINE / "TESTS.md").read_text())
 
     def run_by(self, how):
         return [name for name, route, _ in self.rows if route == how]
@@ -151,15 +161,20 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(self.run_by("별도 단계"), ["tests/test_run_suites.py"])
         self.assertIn("python3 -m unittest -v test_run_suites\n", WORKFLOW.read_text())
 
-    def test_other_files_run_through_a_direct_file_or_have_a_reason(self):
+    def test_file_left_out_needs_a_reason(self):
+        for note in ("없음", "", " ", "-"):
+            with self.subTest(note):
+                rows = table_rows(f"| `tests/test_a.py` | 제외 | {note} | 4 | 1.7 |\n")
+                self.assertEqual(left_out_without_reason(rows), ["tests/test_a.py"])
+        self.assertEqual(left_out_without_reason(table_rows("| `tests/test_a.py` | 제외 | 카메라가 필요하다 | 4 | - |")), [])
+        self.assertEqual(left_out_without_reason(self.rows), [])
+
+    def test_other_files_run_through_a_direct_file(self):
         paths = {Path(name).stem: name for name in self.files}
-        for name, route, note in self.rows:
-            if route in ("직접", "별도 단계"):
+        for name, route, _ in self.rows:
+            if route in ("직접", "별도 단계", "제외"):
                 continue
             with self.subTest(name):
-                if route == "제외":
-                    self.assertRegex(note, r"\w", "a file left out needs its reason")
-                    continue
                 entry = f"tests/{route.strip('`')}"
                 self.assertIn(entry, self.run_by("직접"))
                 reached, queue = set(), [entry]

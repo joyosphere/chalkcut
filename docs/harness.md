@@ -95,7 +95,7 @@
   - `expectedFailure`로 표시한 실패는 누군가 숨기기로 한 실패이므로 허용하는 옵션을 두지 않는다. `--allow-skip`에 이름을 적어도 실패한다. 표시한 시험이 예상과 달리 통과하면 unittest가 실패로 판정한다. 시험 수는 파일마다 따로 세며, 다른 모듈에서 가져오거나 `load_tests`로 등록한 시험도 그 파일의 시험으로 센다.
   - 작업은 엔진을 쓰는 맥북과 같은 arm64의 Ubuntu에서 실행한다. FFmpeg가 색을 바꿀 때의 반올림은 CPU에 따라 다르므로, 저장한 클립의 밝기를 원본과 비교하는 시험은 색을 바꾸지 않고 영상에 저장된 밝기(YUV의 Y)를 비교한다. CI는 x86-64에서 엔진 시험을 실행하지 않는다.
   - Python 패키지의 버전은 [엔진 시험의 패키지 목록](../apps/climb-analysis-engine/requirements-engine-tests.txt)에 고정한다. FFmpeg는 실행 환경의 패키지 관리자로 설치하므로 버전을 고정하지 않고 작업 로그에 출력한다.
-  - 로컬에서는 가상 환경에 패키지 목록을 설치하고 `ffmpeg`, `ffprobe`, Node.js, curl, C 컴파일러와 Python 헤더가 있는지 확인한 뒤 일반 사용자로 `apps/climb-analysis-engine/tests`에서 워크플로의 마지막 명령을 실행한다. 제한 시간이 있는 시험은 컴퓨터의 부하가 높으면 실패할 수 있으므로 다른 무거운 작업과 함께 실행하지 않는다.
+  - 로컬에서는 가상 환경에 패키지 목록을 설치하고 `ffmpeg`, `ffprobe`, Node.js, curl, C 컴파일러와 Python 헤더가 있는지 확인한 뒤 일반 사용자로 `apps/climb-analysis-engine/tests`에서 워크플로의 마지막 명령을 실행한다. 스크립트에서 `&`를 붙여 백그라운드로 실행하지 않는다. 그렇게 시작한 프로세스는 SIGINT를 무시해서 중단을 확인하는 시험이 실패하거나 멈춘다. 제한 시간이 있는 시험은 컴퓨터의 부하가 높으면 실패할 수 있으므로 다른 무거운 작업과 함께 실행하지 않는다.
   - 파일마다 CI에서 실행하는 방법과 필요한 도구, 제외한 이유는 [엔진 시험 목록](../apps/climb-analysis-engine/TESTS.md)에만 적는다. 지금 제외한 파일은 없다. 실행기는 엔진 폴더를 import 경로에 넣으므로 파일을 하나만 지정해도 실행된다.
 - [하네스 시험 워크플로](../.github/workflows/harness-tests.yml)는 모든 PR에서 `npm ci --ignore-scripts` 뒤에 `node --test scripts/docs.test.mjs scripts/harness/*.test.mjs`를 실행하고, 시험이 하나라도 실패하면 작업(`Document and harness tests`)을 실패시킨다. 필수 검사가 아니므로 실패해도 GitHub가 병합을 막지 않는다. 병합하는 사람이 결과를 직접 확인한다.
   - 경로 조건은 두지 않는다. 문서 시험은 `AGENTS.md`와 `docs/`의 문서에서 상대 링크를 따라가며 대상이 Git에 있는지 확인하고, 대상은 `apps`, `packages`, `firmware`, `scripts`를 포함해 트리의 어느 파일이든 될 수 있다. 그 파일을 지우거나 옮긴 PR도 시험의 결과를 바꾼다.
