@@ -15,6 +15,7 @@ typedef struct {
 } usb_host_client_event_msg_t;
 typedef struct usb_transfer {
     int device_handle, bEndpointAddress, num_bytes, status, actual_num_bytes;
+    size_t data_buffer_size;
     uint8_t data_buffer[256];
     void (*callback)(struct usb_transfer *);
 } usb_transfer_t;
@@ -42,8 +43,8 @@ int nvs_set_str(int s, const char *k, const char *v) {
     return 0;
 }
 int nvs_commit(int s) { assert(!sent && !saved); saved = true; return s; }
-#define usb_host_endpoint_halt(d, ep) (++halts, fault == HALT)
-#define usb_host_endpoint_flush(d, ep) (++flushes, fault == FLUSH)
+#define usb_host_endpoint_halt(d, ep) ((void)(d), (void)(ep), ++halts, fault == HALT)
+#define usb_host_endpoint_flush(d, ep) ((void)(d), (void)(ep), ++flushes, fault == FLUSH)
 int usb_host_client_handle_events(int, TickType_t);
 int usb_host_transfer_submit(usb_transfer_t *t) {
     assert(saved);

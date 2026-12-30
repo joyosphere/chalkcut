@@ -567,3 +567,59 @@ xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out" \
 1. 직렬 입력을 유실과 반향 없이 전달하고 허용된 결과 한 줄과 LF만 기록한다. NVS를 지우지 않고 초기화하고 설정 변경·조회와 토큰 검사를 직렬로 실행한다. 저장 오류가 나면 이번 부팅에는 더 요청하지 않는다.
 2. 부팅 때 같은 `device.hold`를 확인한다. 네트워크 시작 시 부팅 내내 유지할 시각 서버 이름을 제공한다. 외부 인증서 파일이 없으면 빌드를 거부하고, 인증서와 저장한 서버 정보, 신뢰한 무늬 목록과 전용 작업 버퍼를 연결한다.
 3. 단조 시계, 실제 USB 제출·완료·수신과 출처 확인을 연결한다. 새 빌드 대상과 파티션 여유, 기존 앱 바이너리의 동일성을 확인한다. 직원 확인과 재발급, 자동 완료는 연결하지 않았다. [실물 대조](T17.md#인쇄-전송-기한과-상태-응답의-출처)는 미실행이다.
+
+## USB 전송 중단과 수신 출처
+
+[USB 장치 함수](main/station_usb.c)는 프린터 한 대를 태스크 하나가 독점할 때 사용한다. 앱은 부팅 직후 프린터에 남은 작업과 응답이 없음을 먼저 확인하고, 인터페이스를 확보한 뒤 [station_port](main/station_usb.h)에 클라이언트와 서로 다른 전송 객체 두 개를 한 번만 지정한다. 두 객체에 장치와 엔드포인트를 지정하고 OUT은 256바이트 이상, IN은 최대 패킷 한 개 크기로 할당한다. IN의 `num_bytes`도 그 크기로 지정한다. 연결 해제 콜백은 같은 태스크에서 `gone`을 설정한다. 두 객체와 버퍼는 부팅 중 내내 유지한다. [어댑터](main/station_adapter.h)에 `&station_usb`를 넘기고 수신 번호는 어댑터만 올린다.
+
+- `now`는 [단조 시계](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/esp_timer.html)의 마이크로초 값을 돌려준다. 네 함수 모두 먼저 진행 중인 OUT의 절대 기한을 검사한다. 어댑터가 `now`만 호출하고 빠져나가도 인쇄 전송 시작 3초에 도달한 사실을 알리기 전에 중단을 요청한다.
+- `submit`은 1~256바이트를 전용 버퍼에 복사해 한 번만 제출한다. 기한이 지났거나 용량이 부족하거나 이미 전송 중인 경우 등 이번 제출이 받아들여지지 않았을 때만 거짓을 반환한다.
+- `poll`은 남은 시간에 따라 [클라이언트 이벤트](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/usb_host.c#L913-L966)를 대기 0틱 또는 1틱으로 한 번 처리한다. 진행 중에는 `OUT_WAIT`, 전체 길이만큼 성공했을 때만 `OUT_DONE`을 반환한다. 기한 만료, 짧은 전송, 연결 해제나 오류에는 중단을 요청한 뒤 `OUT_FAILED`를 반환한다.
+- 중단할 때는 [ESP-IDF v5.5.7의 순서](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_host.h#L528-L562)에 따라 OUT을 한 번 정지하고 성공하면 한 번 비운다. 중단 요청이 실패해도 이번 부팅에는 더 제출하지 않는다. [완료 통지 전에는](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_host.h#L630-L660) 버퍼와 콜백 상태를 그대로 둔다. SDK의 중단 함수 자체가 지연되거나 이미 전달된 바이트가 프린터 안에 남을 수 있다. 중단 요청만으로 미전송을 확정하지 않는다.
+- `receive`는 IN 한 건씩 순서대로 전달한다. 다음 수신 호출까지 OUT이 있어도 받은 바이트를 보존한다. 대기 중이면 참과 빈 포인터·길이 0을, 연결 해제·오류·기한 만료에는 거짓을 반환한다. 한 IN을 끝까지 해석해 응답 뒤에 남은 바이트도 확인한다. 조회 OUT 완료보다 늦게 IN을 제출했고 앞선 응답과 버퍼에 남은 바이트가 없어야 해당 조회 번호를 준다. 시간이 같거나 출처가 불확실하면 0을 준다. 프린터 내부에 남은 응답은 호스트 기록만으로 배제할 수 없다.
+
+[HTTPS 요청](main/station_client.c)은 성공과 오류 모두 반환 직전에 토큰 65바이트와 요청 512바이트 전체에 `volatile`로 0을 쓴다. 앱 태스크, 직렬 입력, 서버 인증서와 새 빌드 대상, 직원 확인과 재발급, 자동 완료는 아직 연결하지 않았다. [실물 검증](T17.md#usb-전송-중단과-수신-출처)은 미실행이다.
+
+### USB와 요청 버퍼 호스트 시험
+
+ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [USB 시험](test/station_usb.c)은 기존 대역으로 늦은 통지를 전달한다. [버퍼 시험](test/client/wipe.c)은 임시 사본에만 0이 아닌 초깃값과 관찰 함수를 넣어 두 배열의 수명이 끝나기 직전에 모든 바이트를 검사한다.
+
+```sh
+set -eu
+out=$(mktemp -d)
+node label.mjs 76 "$out/label.h" chalkcut_e2v
+for opt in plain sanitized; do
+    set -- -std=c11 -Wall -Wextra -Werror -DJOB_RESPONSE -Imain -Itest -I"$out"
+    if [ "$opt" = sanitized ]; then set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all; fi
+    cc "$@" test/station_usb.c main/trial.c main/station_reply.c -o "$out/$opt"
+    "$out/$opt"
+done
+out=$(mktemp -d)
+p="$IDF_PATH/components/http_parser"
+sed 's/char token\[STATION_TOKEN_LENGTH + 1\], request\[512\];/char token[STATION_TOKEN_LENGTH + 1] __attribute__((cleanup(observe_token))) = {[0 ... 64]=1}, request[512] __attribute__((cleanup(observe_request))) = {[0 ... 511]=1};/' main/station_client.c >"$out/observed.c"
+for opt in plain sanitized; do
+    set -- -std=c11 -O2 -Wall -Wextra -Werror -Imain -Itest/client -Itest/token -I"$p" -I"$out"
+    if [ "$opt" = sanitized ]; then set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all; fi
+    cc "$@" test/client/wipe.c "$p/http_parser.c" -o "$out/$opt"
+    "$out/$opt"
+done
+```
+
+다음 명령은 기존 76mm 응답 시험 앱의 컴파일 옵션을 임시 디렉터리에 생성해 두 소스를 각각 교차 컴파일한다.
+
+```sh
+build=$(mktemp -d)
+idf.py -B "$build" -D SDKCONFIG="$build/sdkconfig" -D TRIAL_MM=76 -D JOB_RESPONSE=ON reconfigure
+python - "$build" "$(mktemp -d)" <<'PY'
+import json, pathlib, shlex, subprocess, sys
+build, objects = map(pathlib.Path, sys.argv[1:])
+entries = json.loads((build / "compile_commands.json").read_text())
+entry = next(e for e in entries if e["file"].endswith("/station_client.c"))
+args = shlex.split(entry["command"])
+for source in ["station_client", "station_usb"]:
+    subprocess.run(args[:args.index("-o")] + ["-Wall", "-Wextra", "-Werror", "-c",
+        str(pathlib.Path("main", source+".c").resolve()), "-o", str(objects / (source+".o"))],
+        cwd=entry["directory"], check=True)
+    print(source, "OK")
+PY
+```
