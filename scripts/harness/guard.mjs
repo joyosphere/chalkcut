@@ -68,14 +68,63 @@ const headers = (raw) => raw.split('\n\n', 1)[0].split(/\n(?! )/).map((text) => 
 // 서명한 태그를 병합한 커밋에는 그 태그 객체의 원문이 mergetag 머리말로 들어 있다.
 export const mergedTags = (raw) => headers(raw).filter(([name]) => name === 'mergetag').map(([, ...lines]) => lines.join('\n'));
 
+// 서명 자료가 그 종류의 서명일 수 있는지 구조로 판단한다. 종류를 나타내는 표지로 시작하고, 자료에 적힌 길이대로 읽었을 때 정확히 끝나야 한다.
+// 서명이 맞는지는 확인하지 않는다. 구조가 맞지 않으면 서명으로 보지 않으므로 그 줄까지 모두 읽는다.
+const SIGNED_DATA = Buffer.from('06092a864886f70d010702', 'hex');
+function isSignature(kind, text) {
+  const data = Buffer.from(text, 'base64');
+  // Buffer는 base64가 아닌 부분이나 = 뒤의 글을 알리지 않고 버린다. 버린 글이 있으면 읽지 않은 값이 생기므로 서명으로 보지 않는다.
+  if (data.toString('base64') !== text) return false;
+  let at = 0;
+  const skip = (size) => { at += size; };
+  // 자료의 끝을 넘어서 읽으면 RangeError가 난다.
+  const read = (size) => {
+    skip(size);
+    return data.readUIntBE(at - size, size);
+  };
+  // X.509 서명을 담는 BER 요소 하나를 지나간다. 길이가 0x80이면 0 두 바이트가 나올 때까지 안쪽 요소가 이어진다.
+  const element = () => {
+    skip(1);
+    const size = read(1);
+    if (size !== 0x80) return skip(size > 0x80 ? read(size - 0x80) : size);
+    while (data.readUInt16BE(at)) element();
+    skip(2);
+  };
+  try {
+    if (kind === 'SSH SIGNATURE') {
+      // OpenSSH의 PROTOCOL.sshsig: 표지와 버전 1 뒤에 공개 키, 이름 공간, 예약, 해시, 서명을 각각 길이와 함께 적는다.
+      if (!data.toString('latin1').startsWith('SSHSIG\0\0\0\x01')) return false;
+      skip(10);
+      for (let i = 0; i < 5; i++) skip(read(4));
+    } else if (kind === 'SIGNED MESSAGE') {
+      // RFC 5652: SEQUENCE의 머리 바로 뒤에 signedData의 OID가 있다. PGP가 아니라 gpgsm이 만드는 X.509 서명이다.
+      if (data[0] !== 0x30 || data.indexOf(SIGNED_DATA) !== 2 + (data[1] & 0x7f)) return false;
+      element();
+    } else while (at < data.length) {
+      // RFC 9580 4.2절: 서명 패킷(종류 2)만 이어진다. 첫 바이트가 옛 형식이면 0x88~0x8a이고 새 형식이면 0xc2다.
+      const tag = read(1);
+      if (tag >= 0x88 && tag <= 0x8a) skip(read(2 ** (tag & 3)));
+      else if (tag === 0xc2) {
+        const size = read(1);
+        // 224~254는 나눠 적은 길이이며 서명 패킷에는 쓸 수 없다.
+        if (size > 223 && size < 255) return false;
+        skip(size < 192 ? size : size === 255 ? read(4) : (size - 192) * 256 + read(1) + 192);
+      } else return false;
+    }
+  } catch { return false; }
+  return at === data.length;
+}
+
 // 서명 자료에는 임의의 글자가 들어 있어, 이미 공개된 커밋이 우연히 걸리면 새 브랜치를 올릴 수 없다. 그래서 그 줄만 비우고 나머지를 돌려준다.
-// Git처럼 마지막 시작 줄부터 서명으로 본다. 그 블록이 글의 끝에서 닫히지 않으면 서명이 아니므로 모두 읽는다.
+// Git처럼 마지막 시작 줄부터 서명으로 본다. 그 블록이 글의 끝에서 닫히지 않거나 자료가 서명일 수 없으면 모두 읽는다.
 const BEGIN = /^-----BEGIN ((?:PGP|SSH) SIGNATURE|(?:PGP|SIGNED) MESSAGE)-----/;
 function withoutSignature(lines) {
   const start = lines.findLastIndex((line) => BEGIN.test(line));
   const end = lines.findLastIndex((line) => line);
-  if (start < 0 || lines[end] !== '-----END ' + lines[start].match(BEGIN)[1] + '-----') return lines.join('\n');
-  return lines.map((line, i) => (i > start && i < end && /^[A-Za-z0-9+/]+={0,2}$/.test(line) ? '' : line)).join('\n');
+  const kind = lines[start]?.match(BEGIN)[1];
+  const isData = (line, i) => i > start && i < end && /^[A-Za-z0-9+/]+={0,2}$/.test(line);
+  if (!kind || lines[end] !== '-----END ' + kind + '-----' || !isSignature(kind, lines.filter(isData).join(''))) return lines.join('\n');
+  return lines.map((line, i) => (isData(line, i) ? '' : line)).join('\n');
 }
 
 const ROLES = { author: '작성자', committer: '커미터', tagger: '태그 작성자' };
