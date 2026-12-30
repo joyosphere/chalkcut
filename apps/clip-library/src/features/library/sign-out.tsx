@@ -8,29 +8,48 @@ const key = 'chalkcut-sign-out'
 let pending: string | null = null
 const tabs = new BroadcastChannel(key)
 let fallback: string | null = null
+// What another tab said its write left in the cookie. The message can arrive before this document's cookie shows it.
+type Written = { to: string | null; fallback: string | null }
+let heard: Written | undefined
 
-function intent() {
+function cookie() {
   try {
     const marker = document.cookie.split('; ').find(item => item.startsWith(`${key}=`))
-    return marker?.slice(key.length + 1) ?? fallback
-  } catch { return fallback }
+    return marker?.slice(key.length + 1) ?? null
+  } catch { return null }
+}
+
+function intent() {
+  const marker = cookie()
+  // Until this document's cookie shows what the sender wrote, the message is newer, however many writes behind.
+  if (heard && heard.to !== marker) return heard.to ?? fallback
+  heard = undefined
+  return marker ?? fallback
 }
 
 function publish(value: string | null) {
   // All tabs read one marker, including those that missed a broadcast while away.
   const secure = location.protocol === 'https:' ? '; Secure' : ''
   fallback = null
+  // This document sees its own write at once, so nothing it heard is newer.
+  heard = undefined
   try {
     document.cookie = `${key}=${value ?? '; Max-Age=0'}; Path=/clips; SameSite=Strict${secure}`
   } catch { /* Keep open documents masked even when cookie writes are blocked. */ }
   if (value && !intent()) fallback = value
-  tabs.postMessage(fallback)
+  tabs.postMessage({ to: cookie(), fallback } satisfies Written)
 }
 
-tabs.onmessage = event => {
-  if (!pending) fallback = event.data
+tabs.onmessage = ({ data }: MessageEvent<Written | string | null>) => {
+  // A tab on the bundle before this one sends only its in-memory marker.
+  const earlier = typeof data === 'string' || !data
+  heard = earlier ? undefined : data
+  if (!pending) fallback = earlier ? data : data.fallback
   tabs.dispatchEvent(new Event('change'))
 }
+
+// A document that leaves can miss the next message, so on return only its cookie counts.
+addEventListener('pagehide', () => { heard = undefined })
 
 async function signOut() {
   if (pending) return
