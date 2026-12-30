@@ -327,3 +327,56 @@ xtensa-esp32s3-elf-gcc -std=c11 -Wall -Wextra -Werror -Os -Imain -I"$out" -c mai
 ```
 
 [비교 시험](test/label/label.test.mjs)은 원장 비트에 대응하는 검정과 흰색 칸을 별도로 명시한다. 임시 사본에서 [서버 렌더러](../../apps/checkin/server/src/render-trial-label-zpl.ts)의 견본과 응답용 작업 ID만 교체하고 가져오기 경로를 조정한다. 기대값은 생성기나 펌웨어를 거치지 않는다. 앱 빌드, 전송과 USB에는 아직 연결하지 않았다.
+
+## 스테이션의 네트워크 준비 판정
+
+앱에 아직 연결하지 않은 독립 모듈이다. 설치 설정을 읽는 쪽에서 `StationNetConfig`에 NUL로 끝나는 네트워크 이름(1~32바이트), 암호(최대 64바이트), 시각 서버 이름을 넣고 일반 태스크에서 `station_net_start`를 한 번 호출한다. 이름과 암호는 호출이 끝나면 호출자가 지운다. [SNTP 구현](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_netif/lwip/esp_netif_sntp.c)이 시각 서버 문자열의 주소를 넘기므로 이 문자열은 부팅 내내 유지한다. 모듈이 기본 이벤트 루프, 단일 Wi-Fi STA와 SNTP를 소유한다. 다른 곳에서 중복 초기화하거나 로그 수준을 되돌리지 않는다.
+
+- `ESP_OK`는 첫 연결 요청까지 접수했다는 뜻이다. 초기화 도중 실패하면 오류를 그대로 반환하고 준비 상태를 허용하지 않는다. 부분 초기화한 자원은 재부팅으로 정리한다. 유효한 설정으로 두 번째 시작을 시도하면 `ESP_ERR_INVALID_STATE`를 반환한다.
+- 일반 태스크에서 `station_claim`과 `station_report`를 **각각 호출하기 직전**에 `station_net_ready()`를 다시 확인한다. 거짓이면 요청을 보내지 않는다. 참이어도 직후 연결이 끊어질 수 있으므로 요청 오류는 기존 계약대로 처리한다. 이 모듈은 작업 수신, 보고, 출력 함수를 호출하지 않는다.
+- [Wi-Fi 이벤트](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/wifi.html)에서 연결과 IPv4 획득을 확인한다. 연결 해제, STA 중단 또는 주소 상실 통지를 받으면 즉시 준비를 해제한다. 주소 상실 통지가 늦을 수 있어(기본 120초) [TCP/IP 태스크](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/network/esp_netif_programming.html)에서 인터페이스가 활성 상태이고 현재 주소가 0이 아닌지도 조회한다. 연결이 끊기면 5초 뒤 재접속을 시도하고 드라이버가 요청을 거부해도 5초 뒤 다시 시도한다.
+- [시스템 시계와 SNTP](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/system_time.html)에 따르면 RTC는 재시작 뒤에도 값이 남을 수 있다. 이번 부팅에서 즉시 보정 방식의 SNTP 동기화 콜백을 한 번 받아야 한다. 연결이 끊겨도 시스템 시계는 계속 가고 SNTP가 주기적으로 시각을 맞추므로(기본 1시간) 같은 부팅에서 연결과 주소를 되찾으면 다음 보정까지 기다리지 않는다. 일반 SNTP는 서버를 인증하지 않는다. 신뢰하는 격리망과 시각 서버를 전제로 하며 HTTPS 인증서와 날짜 검사는 계속 수행한다.
+
+### 통합할 때 필요한 빌드 설정
+
+기존 세 앱의 빌드 목록과 공통 기본값은 그대로 둔다. 새 앱에서만 `station_net.c`를 소스에 추가한다. `MINIMAL_BUILD ON`에서 직접 필요한 `PRIV_REQUIRES`는 `esp_wifi esp_event esp_netif esp_timer`다. 응답 앱에는 이미 `esp_timer`가 있다. `log`는 공통 구성 요소다. ESP-IDF v5.5.7의 기본 STA·IPv4 DHCP 클라이언트와 SNTP 서버 한 개를 사용한다.
+
+- [Wi-Fi 설정](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/Kconfig)에서 `CONFIG_ESP_WIFI_NVS_ENABLED=n`을 적용하고 드라이버에는 [WIFI_STORAGE_RAM](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/network/esp_wifi.html)을 지정한다. [무선 보정](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/RF_calibration.html)은 `CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n`으로 전체 보정을 선택한다. 두 저장 옵션 중 하나라도 켜면 컴파일을 중단한다. 이 설정에서 Wi-Fi 설정과 보정값이 쓰는 NVS 공간은 설계상 0바이트다. 24 KiB는 토큰과 시도 기록에 남겨 둔다. 실기기 쓰기량은 측정하지 않았다.
+- `CONFIG_LOG_DYNAMIC_LEVEL_CONTROL=y`, `CONFIG_WPA_DEBUG_PRINT=n`과 기존 `CONFIG_MBEDTLS_HAVE_TIME_DATE=y`를 유지한다. [드라이버의 로그 태그](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/src/wifi_init.c)를 설정 입력 전에 끄고 적용 여부를 확인한다. 모듈은 연결 해제 상태만 기록한다.
+- 크기 실측에서는 `CONFIG_COMPILER_OPTIMIZATION_SIZE=y`, `CONFIG_ESP_WIFI_SOFTAP_SUPPORT=n`, `CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n`을 추가했다. 개인용 Wi-Fi에 접속하는 STA만 사용한다.
+
+### 호스트 검사와 링크 크기 재현
+
+이 디렉터리에서 합성 설정과 가짜 드라이버로 실행한다. 각 사례는 새 프로세스에서 시작한다.
+
+```sh
+set -e
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/net main/station_net.c test/net/host.c -o "$out/net"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain -Itest/net main/station_net.c test/net/host.c -o "$out/sanitized"
+for exe in "$out/net" "$out/sanitized"; do
+  for t in cold invalid failure once early_sync no_sync ready live lost logs reconnect; do
+    "$exe" "$t"
+  done
+done
+```
+
+링크는 저장소 밖의 임시 사본 두 곳에서 각각 실행한다. 상대 경로를 유지해 루트 `package.json`, `apps/checkin/server/src/render-trial-label-zpl.ts`와 이 디렉터리를 복사한다. 사본의 `main/CMakeLists.txt`에서 응답 앱의 의존성에 위 세 구성 요소를 더하고 `sdkconfig.defaults`에 위의 저장 금지 두 항목과 크기 설정 세 항목을 추가한다. 사전 측정은 아래 첫 번째 `extra`를 사용한다. 모듈 측정은 별도 사본에서만 소스에 `station_net.c`를 추가하고 두 번째 `extra`로 바꾼다.
+
+```sh
+set -e
+extra=esp_netif_init,-u,esp_event_loop_create_default,-u,esp_netif_create_default_wifi_sta,-u,esp_wifi_init,-u,esp_wifi_set_mode,-u,esp_wifi_set_storage,-u,esp_wifi_set_config,-u,esp_wifi_start,-u,esp_wifi_connect,-u,esp_netif_sntp_init,-u,esp_netif_sntp_start,-u,esp_timer_start_once,-u,esp_timer_create,-u,esp_log_level_set
+# extra=station_net_start,-u,station_net_ready
+dir=$(mktemp -d)
+idf.py -B "$dir" -D SDKCONFIG="$dir/sdkconfig" -D TRIAL_MM=76 -D JOB_RESPONSE=ON -D "CMAKE_EXE_LINKER_FLAGS=-Wl,-u,station_claim,-u,station_report,-u,$extra" build
+idf.py -B "$dir" size
+wc -c "$dir/chalkcut_e2v.bin"
+python test/layout.py --response 76 "$dir"
+```
+
+| 링크 대상 | `idf.py size` 합계 | 실제 파일 | 파티션 여유 |
+|---|---:|---:|---:|
+| 응답 앱과 두 요청 함수, 네트워크 함수 사전 측정 | 813,995 B | 814,112 B | 234,464 B |
+| 응답 앱과 두 요청 함수, 네트워크 모듈 | 817,971 B | 818,080 B | 230,496 B |
+
+`factory`는 0x110000부터 0x100000바이트이고 0x210000에서 `nvs`가 시작한다. 패딩을 포함한 파일 크기로 계산한 22%가 라벨 템플릿과 래스터, 응답 파서, 작업 주기에 남는다. 통합 앱에서 다시 측정한다.
