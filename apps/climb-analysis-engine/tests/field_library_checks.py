@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+from importlib.util import find_spec
 from threading import Event
 import hashlib
 import json
@@ -14,6 +15,7 @@ import tempfile
 from types import ModuleType
 import unittest
 from unittest.mock import patch
+import warnings
 
 from field_service_checks import ServiceChecks
 
@@ -27,7 +29,8 @@ LIBRARY = Path(__file__).resolve().parents[1] / "studio/library.py"
 # Before expiry retry: 968374998239e67787ca071a580c3642fc676a3dab6f4a866e5f152515c38c42
 # Before expiry retry R2: 0488ba5f41b8bd9ec9ab70d0142ffd72f8a2ebcf27f80ef9e48b118deea84f69
 # Before expiry retry R3: 65fe8814cd29c3b6e62441461ab6442f0258b24cfeeed629a4922802838b308b
-LIBRARY_DIGEST = "b8f59b878b29b4c21eb247eeb2add401b6ff4a2110595438c4675e8c73e58650"
+# Before the PyAV 19.1 codec context: b8f59b878b29b4c21eb247eeb2add401b6ff4a2110595438c4675e8c73e58650
+LIBRARY_DIGEST = "306d93c0d7985f2df13df9d470f7b3dbb80d52e8e145267216d6b50f579eeecc"
 
 
 class FieldLibraryTests(unittest.TestCase):
@@ -427,6 +430,26 @@ class FieldLibraryTests(unittest.TestCase):
     def test_repaired_library_bytes(self):
         actual = hashlib.sha256(LIBRARY.read_bytes()).hexdigest() if LIBRARY.is_file() else None
         self.assertEqual(actual, LIBRARY_DIGEST)
+
+    @unittest.skipUnless(all(find_spec(m) for m in ("numpy", "cv2", "av")), "requires the studio codecs")
+    def test_overlay_writer_sets_up_its_stream_without_deprecated_attributes(self):
+        import av
+        import numpy
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "overlay.mp4"
+        writer = runpy.run_path(str(LIBRARY))["DiagnosticVideo"](path)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            for i in range(12):
+                writer.write(numpy.full((48, 64, 3), 20 + i*15, numpy.uint8), i / 10)
+            writer.close()
+        self.assertEqual([str(w.message) for w in caught if issubclass(w.category, DeprecationWarning)], [])
+        with av.open(str(path)) as clip:
+            frames = [(f.width, f.height, f.format.name, round(f.time * 1000)) for f in clip.decode(video=0)]
+        self.assertEqual(frames, [(64, 48, "yuv420p", i * 100) for i in range(12)])
+        # x264 records its settings in the stream: crf 21, and what only the ultrafast preset turns off.
+        settings = path.read_bytes().partition(b"x264 - core")[2].partition(b"\0")[0].split()
+        for setting in (b"crf=21.0", b"cabac=0", b"subme=0", b"bframes=0"):
+            self.assertIn(setting, settings)
 
     def test_reopen_refuses_nonprivate_root_before_recovery(self):
         with patch.dict(sys.modules, {name: ModuleType(name) for name in ("cv2", "numpy")}):

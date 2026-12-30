@@ -55,12 +55,13 @@ class DiagnosticVideo:
         if self.out is None:
             self.out = av.open(str(self.path), 'w', options={'movflags': '+faststart'})
             self.stream = self.out.add_stream('libx264', rate=10)
-            self.stream.width, self.stream.height = frame.shape[1], frame.shape[0]
-            self.stream.pix_fmt = 'yuv420p'
-            self.stream.time_base = self.stream.codec_context.time_base = TB
-            self.stream.codec_context.thread_count = 2
-            self.stream.codec_context.max_b_frames = 0
-            self.stream.options = {'preset': 'ultrafast', 'crf': '21'}
+            codec = self.stream.codec_context
+            codec.width, codec.height = frame.shape[1], frame.shape[0]
+            codec.pix_fmt = 'yuv420p'
+            self.stream.time_base = codec.time_base = TB
+            codec.thread_count = 2
+            codec.max_b_frames = 0
+            codec.options = {'preset': 'ultrafast', 'crf': '21'}
         packet = av.VideoFrame.from_ndarray(frame, format='bgr24')
         packet.pts, packet.time_base = tick, TB
         for out in self.stream.encode(packet):
