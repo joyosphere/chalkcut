@@ -438,10 +438,10 @@ test('pre-push 훅이 커밋 머리말의 이름과 이어지는 줄, 병합한 
     ['gpgsigx', '커밋 머리말: 금지 문자열', header('gpgsigx', ssh(...data))],
     ['mergetagx', '커밋 머리말: 금지 문자열', header('mergetagx', ['object 0', '', ...ssh(...data)])],
     // 서명 블록의 설명 줄과 블록 뒤의 글, 끝나지 않은 블록과 메시지 중간의 블록은 서명 자료가 아니다.
-    ['서명 블록의 설명 줄', '커밋 머리말: 금지 문자열', header('gpgsig', ssh('Comment: octo-secret', '', 'AAAA'))],
-    ['서명 블록 뒤의 글', '커밋 머리말: 금지 문자열', header('gpgsig', [...ssh('AAAA'), 'octo-secret'])],
-    ['끝나지 않은 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', '-----BEGIN SSH SIGNATURE-----', digits, 'AAAA')],
-    ['글이 이어지는 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', ...ssh(digits), 'more')],
+    ['서명 블록의 설명 줄', '커밋 머리말: 금지 문자열', header('gpgsig', ssh('Comment: octo-secret', '', ...data))],
+    ['서명 블록 뒤의 글', '커밋 머리말: 금지 문자열', header('gpgsig', [...ssh(...data), 'octo-secret'])],
+    ['끝나지 않은 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', '-----BEGIN SSH SIGNATURE-----', ...data)],
+    ['글이 이어지는 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', ...ssh(...data), 'more')],
   ])
     await t.test('거부: ' + name, () => refused(sent(lines), new RegExp('거부했습니다.*\\n- 커밋 [0-9a-f]{7} ' + place + '$(?!\\n- )', 'm')));
 });
@@ -505,6 +505,9 @@ test('서명 블록의 자료가 그 종류의 서명일 때만 건너뛰고 서
   assert.deepEqual(found(clear('clean', ...github), chance(github)), []);
   assert.deepEqual(found(clear(digits, ...github), digits), both);
   assert.deepEqual(found(clear('clean', digits), digits), both);
+  // 서명 블록이 이어지면 마지막 블록만 서명이다. 두 블록의 자료를 이어도 PGP 서명의 구조가 되지만 앞 블록은 읽는다.
+  const [, , [, pgp]] = real;
+  assert.deepEqual(found([...block('PGP SIGNATURE', '', ...github), ...block('PGP SIGNATURE', '', ...pgp)], chance(github)), both);
 });
 
 test('서명 모양의 블록에 계정 번호만 넣은 태그를 병합하면 훅과 CI 검사가 거부하고 실제 키로 서명한 태그는 통과시킨다', async (t) => {
