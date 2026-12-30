@@ -487,3 +487,36 @@ xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out/config"
 ```
 
 [클라이언트](main/station_client.c)는 토큰을 직접 읽는다. 토큰 교체와 뒤이은 삭제가 모두 실패하면 이 경로에서 이전 토큰을 정상 값으로 받을 수 있다. 통합 앱은 저장 오류가 나면 요청을 중단하고 네 항목을 다시 등록한 뒤에만 통신을 재개한다.
+
+## 스테이션의 작업 실행 조건
+
+[실행 순서](main/station_loop.c)는 [호출 규약](main/station_loop.h)에 따라 입력 한 바이트 또는 유휴 신호 한 번을 처리한다. 프린터 한 대에 태스크 하나를 두고 부팅할 때만 `StationLoop`를 0으로 초기화한다. 처리 도중 재진입하면 아무 작업도 하지 않는다. 여러 태스크에서 동시에 호출하지 않는다.
+
+1. 첫 호출에 장치 보류부터 확인한다. 보류 중이거나 읽지 못하면 직원 확인이 필요하다고 알리고 재부팅할 때까지 작업을 받지 않는다. 다시 연결해도 이전 작업을 조립하거나 전송하지 않는다.
+2. 시리얼 입력은 순서대로 0~255로 전달한다. LF를 포함해 최대 265바이트인 온전한 한 줄만 [명령 해석기](#스테이션-접속-설정과-토큰-관리)에 넘긴다. 길면 LF까지 버리고 `too long`을 한 번 돌려준다. 입력 도중에는 작업을 받지 않는다.
+3. 설정 명령에 `storage failed`가 돌아오면 이전 토큰이 유효하게 읽혀도 이번 부팅에서는 서버와 통신하지 않는다. 네트워크 시작 뒤 설정을 바꾸거나 지워 `ok`가 돌아와도 중단한다. 네트워크를 부팅당 한 번만 시작하므로 이전 연결과 새 설정을 섞지 않기 위해서다. 중단 뒤에도 설정 입력은 받는다. 저장 오류를 해결하고 네 항목을 다시 등록한 뒤 재부팅한다.
+4. 입력이 없으면 `-1`을 전달한다. 저장한 Wi-Fi 이름, 8바이트 이상인 암호, 서버 DNS 이름과 포트, 독립 토큰을 모두 읽고 검증해야 네트워크를 시작한다. 시작 실패 시 이번 부팅에서는 다시 시도하지 않는다. 작업마다 설정과 토큰을 다시 읽고 IP와 시각이 모두 준비됐을 때만 [한 작업](#스테이션의-단일-작업-처리)을 처리한다.
+5. 결과, 확인한 작업 ID, 서버의 시도 기록 확인 여부(`recorded`), 전송 함수 진입 여부(`entered`)와 보류 처리 실패 여부를 한 줄로 남긴다. 작업이 없거나 정상 출력 후보인 경우에만 처리와 기록을 마친 뒤 5초(`STATION_POLL_US`)가 지나면 다음 작업을 조회한다. 인수 결과 불명이나 `hold_failed`를 포함한 나머지 경우에는 이번 부팅에서 조회를 중단한다. 인수·전송·보고를 재시도하지 않는다.
+
+### 앱에서 연결할 항목
+
+- 장치에서 입력을 표시하거나 기록하지 않는다. 처리 중 들어오는 바이트를 유실 없이 보관하고 유휴 시에는 태스크를 쉬게 한다. 로그에는 모듈이 돌려준 한 줄과 LF만 쓴다. 주소, 암호, 토큰, 라벨 원문은 남기지 않는다.
+- NVS를 지우지 않고 초기화한다. `station_provision`, `station_provision_read`, `station_token_read`를 직렬로 호출한다. 토큰은 `ESP_OK`일 때만 유효하며 임시 사본은 즉시 지운다.
+- `station_net_start`에 별도의 시각 서버 이름을 부팅 내내 제공한다. [네트워크 설정](#통합할-때-필요한-빌드-설정)에 적힌 `CONFIG_WPA_DEBUG_PRINT`는 [ESP-IDF v5.5.7에서 바뀐 이름](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/sdkconfig.rename#L37)인 [`CONFIG_ESP_WIFI_DEBUG_PRINT`](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/kconfig-reference.html#config-esp-wifi-debug-print)를 사용해 끈다.
+- `station_cycle`에 신뢰한 무늬 목록, 전용 버퍼와 [장치 함수](main/station_cycle.h)를 제공한다. `station_claim`과 `station_report`는 각각 5초를 배정한다. 요청 직전에도 `station_net_ready`를 확인하고 준비가 풀렸으면 요청 없이 `TRIAL_UNKNOWN`을 반환한다. 저장한 주소와 토큰을 사용하고 격리 서버가 발급한 인증서를 빌드 시 외부 파일로 받아 `ca_pem`으로 서버를 검증한다. 파일이 없으면 빌드를 거부하고 인증서는 저장소와 로그에 남기지 않는다.
+- 부팅 때와 매번 인수 직전에 `station_hold_check`를 호출한다. ID를 식별하지 못하면 `station_hold_unidentified`로 보류한다. 전송 전에 `station_hold_set`과 시도 기록을 커밋한다. 새로 설정한 작업별 보류는 `station_hold_finish`로 한 번 마친다. [출력 후 상태 판정](#e3o-출력-후-상태-판정)의 후보만 같은 작업의 이번 장치 보류를 해제한다. 다른 종료에는 `OBS_UNKNOWN`을 전달한다. 서버의 프린터 보류는 계속 유지한다.
+- 단조 시계로 전송 진입부터 10초를 잰다. USB 인쇄 전송 전체는 그 안에서 3초로 제한하고 완료 통지가 사라져도 반환한다. 각 IN 전송의 번호와 바이트를 보관하고 `~HS` 조회와 응답의 관계를 같은 기한 안에 확인한다. 상태 조회만 추가로 허용한다. 로컬 처리와 진행 중인 SDK 호출 때문에 인수부터 보고까지 걸리는 시간은 20초를 넘을 수 있다.
+
+### 실행 조건 호스트 시험과 교차 컴파일
+
+ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [시험](test/loop/host.c)은 시계, 설정, 네트워크, 단일 작업 처리와 로그를 대역으로 바꿔 호출 순서와 횟수를 확인한다. 새 앱의 빌드 대상과 파티션 검사, 직원 확인과 재발급, 자동 완료, [실물 대조](T17.md#스테이션의-작업-실행-조건)는 아직 연결하지 않았다.
+
+```sh
+set -e
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -Imain main/station_loop.c test/loop/host.c -o "$out/plain"
+"$out/plain"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain main/station_loop.c test/loop/host.c -o "$out/sanitized"
+"$out/sanitized"
+xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station_loop.c -o "$out/station_loop.o"
+```
