@@ -587,7 +587,7 @@ test('서명 모양의 블록에 계정 번호만 넣은 태그를 병합하면 
   real('first', 'one', ...ssh);
   fake('second', 'two', 'SSH SIGNATURE', digits);
   merge(2, 'first', 'second');
-  assert.match(git('cat-file', 'commit', 'HEAD'), /^ tag first$[^]*^ tag second$/m);
+  assert.match(git('cat-file', 'commit', 'HEAD'), /^ tag first$[\s\S]*^ tag second$/m);
   for (const [name, check, pattern] of checks)
     await t.test('거부: ' + name + ', 태그 두 개를 병합한 커밋의 둘째 mergetag', () => refused(check(), pattern));
   for (const [name, ...config] of [['ssh', ...ssh], ['gpg', 'user.signingkey=test']])
