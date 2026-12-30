@@ -116,6 +116,32 @@ test('기준 브랜치를 합친 커밋에서는 합치면서 새로 쓴 줄만 
   hits(pull(base, head), [short(head) + 'a.txt:2: AWS 계정 번호 모양']);
 });
 
+test('서명한 태그를 병합한 커밋에서는 mergetag에 든 태그의 작성자 이메일과 이름, 메시지를 검사한다', async (t) => {
+  const { run, git, commit, pull } = repo(t);
+  const key = run('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', '../key']);
+  assert.equal(key.status, 0, key.stderr);
+  const base = commit('base');
+  git('checkout', '-qb', 'side');
+  commit('side');
+  const identity = (email) => ['-c', 'user.name=t', '-c', 'user.email=' + email];
+  const number = '계' + '정-111122223333';
+  for (const [label, name, message, email, ...expected] of [
+    ['거부: 작성자 이메일', 'v1', 'clean', stranger, '병합한 태그 작성자 이메일: 허용 밖 이메일'],
+    ['거부: 메시지', 'v2', 'note\n\n' + number, allowed, '병합한 태그 메시지: AWS 계정 번호 모양'],
+    ['거부: 이름', number, 'clean', allowed, '병합한 태그 이름: AWS 계정 번호 모양'],
+    ['통과: 정상 태그', 'v3', 'clean', allowed],
+  ])
+    await t.test(label, () => {
+      git(...identity(email), '-c', 'gpg.format=ssh', '-c', 'user.signingkey=../key.pub', 'tag', '-s', name, '-m', message, 'side');
+      git('checkout', '-q', '-B', 'feat/x-1', base);
+      // 병합 메시지를 따로 주면 태그의 내용은 mergetag 머리말에만 남는다.
+      git(...identity(allowed), 'merge', '-q', '--no-ff', '-m', 'merged', name);
+      const head = git('rev-parse', 'HEAD');
+      if (expected.length) hits(pull(base, head), expected.map((hit) => short(head) + hit));
+      else clean(pull(base, head), 2);
+    });
+});
+
 test('속성으로 diff를 끈 파일과 NUL이 든 파일 뒤의 줄도 검사한다', (t) => {
   const { commit, pull } = repo(t);
   const base = commit('base', { '.gitattributes': '*.lock -diff\n' });

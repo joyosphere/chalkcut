@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { inspect, textRules } from './guard.mjs';
+import { inspect, mergedTags, textRules } from './guard.mjs';
 
 // 공개 저장소의 CI가 푸시 뒤에 실행한다. 금지 값은 저장소에 없으므로 종류별 규칙만 쓴다.
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: Infinity });
@@ -49,6 +49,8 @@ for (const commit of commits) {
   const raw = git('cat-file', 'commit', commit);
   if (raw.split('\n\n')[0].match(/^parent /gm)?.length > 2) hits.push('병합 커밋: 부모가 셋 이상이라 추가한 줄을 검사할 수 없음');
   if (raw.includes('\0')) hits.push('커밋 메시지: NUL 문자가 있어 끝까지 검사할 수 없음');
+  // 서명한 태그를 병합하면 태그를 푸시하지 않아도 그 작성자와 이름, 메시지가 커밋의 머리말에서 공개된다.
+  for (const tag of mergedTags(raw)) hits.push(...inspect({ raw: tag, merged: true }));
   found.push(...hits.map((hit) => '커밋 ' + commit.slice(0, 7) + ' ' + hit.replace(/^(.*)(?=:\d+: )/s, hidePath)));
 }
 if (found.length) stop('걸린 곳이 있습니다. docs/harness.md의 노출 검사 절을 참고하세요.', ...found.map((line) => '- ' + line));
