@@ -1406,9 +1406,11 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     assert.equal(attempts, 3)
   })
 
-  async function logoutTabs(t: TestContext, storage: string) {
+  async function logoutTabs(t: TestContext, storage: string, clock = false) {
     const page = await pageFor(t)
     const other = await page.context().newPage()
+    // One clock drives every tab of the context. Install it before the second tab loads its timers.
+    if (clock) await page.context().clock.install()
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     let signedIn = true
@@ -1440,6 +1442,145 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     assert.equal(await other.locator(privateView).count(), 0)
     release()
     for (const tab of [page, other]) await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+  })
+
+  // A browser can deliver a tab message before the cookie change it announces reaches that tab.
+  async function lateCookies(tab: import('playwright').Page) {
+    const view = await tab.evaluateHandle(() => {
+      const { get, set } = Object.getOwnPropertyDescriptor(Document.prototype, 'cookie') ?? {}
+      let seen: string | undefined
+      Object.defineProperty(document, 'cookie', {
+        configurable: true, get: () => seen ?? get?.call(document), set: value => set?.call(document, value),
+      })
+      return { hold() { seen = get?.call(document) }, arrive() { seen = undefined } }
+    })
+    return { hold: () => view.evaluate(v => v.hold()), arrive: () => view.evaluate(v => v.arrive()) }
+  }
+
+  for (const late of ['never', 'when sign-out starts', 'when sign-out ends']) test(`${engine} C9b: another tab asks for no clips after sign-out and reaches login (cookie late ${late})`, async t => {
+    const { page, other, release } = await logoutTabs(t, 'available', true)
+    const cookies = await lateCookies(other)
+    const asked = await other.evaluateHandle(() => {
+      const urls: string[] = [], send = window.fetch.bind(window)
+      window.fetch = (...args) => { urls.push(String(args[0])); return send(...args) }
+      return urls
+    })
+    if (late === 'when sign-out starts') await cookies.hold()
+    await page.getByRole('button', signOut).click()
+    await other.getByRole('button', retryLogout).waitFor({ timeout: 3000 })
+    assert.equal(await other.locator(privateView).count(), 0)
+    assert.deepEqual(await asked.jsonValue(), [])
+    await cookies.arrive()
+    if (late === 'when sign-out ends') await cookies.hold()
+    release()
+    for (const tab of [page, other]) await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+    // A poll that outlived the library would be due by now.
+    await other.clock.fastForward(15_000)
+    assert.deepEqual(await asked.jsonValue(), ['/api/session'])
+  })
+
+  test(`${engine} C9b: a tab that left before sign-out ended trusts only its cookie on return`, async t => {
+    const { page, other, release } = await logoutTabs(t, 'available')
+    const cookies = await lateCookies(other)
+    await cookies.hold()
+    await page.getByRole('button', signOut).click()
+    await other.getByRole('button', retryLogout).waitFor({ timeout: 3000 })
+    // A document kept for back navigation hears no tab message, so the end of sign-out never reaches it.
+    await other.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+    await page.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {} })
+    release()
+    await page.getByRole('button', login).waitFor({ timeout: 3000 })
+    await cookies.arrive()
+    // The member signed in again before coming back.
+    await other.route('**/api/session', route => route.fulfill({ status: 204 }))
+    await other.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+    await other.getByRole('button', retryLogout).or(other.getByRole('button', signOut)).waitFor({ timeout: 3000 })
+    assert.ok(await other.getByRole('button', signOut).isVisible())
+  })
+
+  test(`${engine} C9b: another tab follows sign-out by tab messages alone when cookies are blocked`, async t => {
+    const { page, other, release } = await logoutTabs(t, 'available')
+    for (const tab of [page, other]) await tab.evaluate(() => {
+      Object.defineProperty(document, 'cookie', { get: () => '', set() { throw new DOMException('Blocked', 'SecurityError') } })
+    })
+    await page.getByRole('button', signOut).click()
+    await other.getByRole('button', retryLogout).waitFor({ timeout: 3000 })
+    assert.equal(await other.locator(privateView).count(), 0)
+    release()
+    for (const tab of [page, other]) await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+  })
+
+  test(`${engine} C9b: another tab reaches login after a failed sign-out and a retry (cookie late by two writes)`, async t => {
+    const { page, other, release } = await logoutTabs(t, 'available')
+    const cookies = await lateCookies(other)
+    let failed = false
+    await page.route('**/api/session/logout', route => {
+      if (failed) return route.fallback()
+      failed = true
+      return route.fulfill({ status: 500 })
+    })
+    await page.getByRole('button', signOut).click()
+    for (const tab of [page, other]) await tab.getByRole('button', retryLogout).waitFor({ timeout: 3000 })
+    // The other tab still sees the first marker when the retry has written its own and removed it.
+    await cookies.hold()
+    release()
+    await page.getByRole('button', retryLogout).click()
+    for (const tab of [page, other]) await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+  })
+
+  test(`${engine} C9b: a tab that retries a sign-out another tab started ends it for both (cookie late when sign-out starts)`, async t => {
+    const { page, other, release } = await logoutTabs(t, 'available')
+    const cookies = await lateCookies(other)
+    await page.route('**/api/session/logout', route => route.fulfill({ status: 500 }))
+    await cookies.hold()
+    await page.getByRole('button', signOut).click()
+    for (const tab of [page, other]) await tab.getByRole('button', retryLogout).waitFor({ timeout: 3000 })
+    await cookies.arrive()
+    release()
+    // What this tab heard is older than the marker it writes now.
+    await other.getByRole('button', retryLogout).click()
+    for (const tab of [page, other]) await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+    assert.deepEqual((await page.context().cookies()).filter(item => item.name === 'chalkcut-sign-out'), [])
+  })
+
+  // Tab messages a tab sends wait here until the test lets them go.
+  async function lateMessages(tab: import('playwright').Page) {
+    const held = await tab.evaluateHandle(() => {
+      const send = BroadcastChannel.prototype.postMessage, waiting: (() => void)[] = []
+      BroadcastChannel.prototype.postMessage = function (message) { waiting.push(() => send.call(this, message)) }
+      return { deliver() { BroadcastChannel.prototype.postMessage = send; for (const go of waiting.splice(0)) go() } }
+    })
+    return () => held.evaluate(h => h.deliver())
+  }
+
+  for (const order of ['before hearing each other', 'at the same moment']) test(`${engine} C9b: two tabs that sign out ${order} leave no marker behind`, async t => {
+    const { page, other, release } = await logoutTabs(t, 'available')
+    if (order === 'at the same moment') {
+      // Each tab presses its own button at one agreed time, with no test step between the two presses.
+      const at = Date.now() + 300
+      await Promise.all([page, other].map(tab => tab.getByRole('button', signOut).evaluate((button, at) => new Promise<void>(pressed => {
+        setTimeout(() => { (button as HTMLElement).click(); pressed() }, at - Date.now())
+      }), at)))
+    } else {
+      const deliver = [await lateMessages(page), await lateMessages(other)]
+      for (const tab of [page, other]) await tab.getByRole('button', signOut).click()
+      for (const send of deliver) await send()
+    }
+    release()
+    for (const tab of [page, other]) await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+    assert.deepEqual((await page.context().cookies()).filter(item => item.name === 'chalkcut-sign-out'), [])
+  })
+
+  // The bundle before this one sent only its in-memory marker: nothing when its cookie write worked.
+  for (const kept of ['cookie', 'memory']) test(`${engine} C9b: a tab hides clips when a tab on the earlier bundle starts sign-out (marker in ${kept})`, async t => {
+    const { page, other } = await logoutTabs(t, 'available')
+    if (kept === 'cookie') {
+      await page.context().addCookies([{ name: 'chalkcut-sign-out', value: 'earlier', domain: new URL(page.url()).hostname, path: '/clips', sameSite: 'Strict' }])
+      await other.waitForFunction(() => document.cookie.includes('chalkcut-sign-out=earlier'))
+    }
+    await page.evaluate(marker => new BroadcastChannel('chalkcut-sign-out').postMessage(marker), kept === 'cookie' ? null : 'earlier')
+    await other.getByRole('button', retryLogout).waitFor({ timeout: 3000 })
+    assert.equal(await other.locator(privateView).count(), 0)
   })
 
   test(`${engine} C9b: sign out cancels in-flight downloads and ignores a timed-out response`, async t => {
