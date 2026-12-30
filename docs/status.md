@@ -101,11 +101,11 @@ NFC 현장 접수와 새 마커 판독은 아직 구현·검증하지 않았다.
 - E6-1은 `2485381`에서 시작한 `feat/clip-feed-state`에서 목록을 주입해 카드 갱신과 조회 실패 후 재시도를 검증했다. [E6-2](history/2026-12-19.md)에서 실제 회원 목록을 연결했다. 탭을 떠나면 영상과 선택을 지우고 복귀하거나 세션이 만료되면 로그인을 다시 확인한다. 로컬에서 검증했으며 배포하지 않았다.
 - [C9b](history/2026-12-19.md)는 `feat/clip-device-logout`에서 로컬 검증했다. Sign out을 누르면 영상과 준비한 파일을 지우고, 종료를 확인하지 못한 경우 재시도를 안내한다. 두 탭에서 동시에 로그아웃하거나 한 탭이 완료 통지를 놓쳐도 새 로그인에 영향을 주지 않는지 확인했다. 운영 로그인(A3)은 검증하지 않았다.
 - [D5](history/2026-12-19.md)는 `fix/clip-recovery-accessibility`에서 로컬 검증했다. 목록이나 재생 연결이 끊기면 재시도를 안내하고 공유 취소와 저장 실패를 구별한다. 키보드 초점은 원래 동작이나 목록으로 돌아간다. VoiceOver·TalkBack의 실제 낭독은 확인하지 않았다.
-- CI는 [표준 러너가 무료인](https://docs.github.com/en/billing/concepts/product-billing/github-actions) 공개 저장소에서 실행하며 워크플로에는 [비밀과 AWS 권한을 두지 않는다](harness.md#공개-워크플로-정책). 네 워크플로가 첫 푸시와 첫 PR [#1](https://github.com/joyosphere/chalkcut/pull/1)에서 [처음 실행돼 통과했다](#공개-전환). 배포는 운영 저장소의 [#2](https://github.com/joyosphere/chalkcut-ops/pull/2)에서 수동으로 전환했고 중단 상태를 유지한다. 로컬에서 먼저 검증하고, 실제 데모 요청 전에는 AWS를 시작하지 않는다.
+- CI는 [표준 러너가 무료인](https://docs.github.com/en/billing/concepts/product-billing/github-actions) 공개 저장소에서 실행하며 워크플로에는 [비밀과 AWS 권한을 두지 않는다](harness.md#공개-워크플로-정책). 네 워크플로가 첫 푸시와 첫 PR [#1](https://github.com/joyosphere/chalkcut/pull/1)에서 [처음 실행돼 통과했다](#공개-전환). 배포는 운영 저장소의 [#2](https://github.com/joyosphere/chalkcut-ops/pull/2)에서 수동으로 전환했고 중단 상태를 유지한다. 개발과 시험은 로컬에서 하고, [D48](history/decisions.md#2026-12-30)에 따라 사용자가 배포를 요청하기 전에는 AWS를 시작하지 않는다.
 
 ## 서울 데모 중단
 
-서울 데모 환경은 중단 상태다. 마지막 확인 결과와 보존본, 비용은 운영 저장소의 운영 상태 문서에 있다. 실제 데모 요청 시에만 운영 저장소의 복구 절차를 따른다(A1).
+서울 데모 환경은 중단 상태다. 마지막 확인 결과와 보존본, 비용은 운영 저장소의 운영 상태 문서에 있다. [D48](history/decisions.md#2026-12-30)에 따라 사용자가 배포를 요청할 때만 운영 저장소의 복구 절차를 따른다(A1).
 
 ## E3A · 격리 시험의 스테이션 인증
 
