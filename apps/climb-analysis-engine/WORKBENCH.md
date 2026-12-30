@@ -100,7 +100,7 @@ v1은 **입력 형식**의 버전이지 규칙이나 모델의 릴리스 ID가 �
 
 ## 합성 정정 revision으로 다음 Lab 세션 선택하기
 
-이미 검증된 기준 핀으로 연 `SyntheticLab`에서 `run = lab.evaluate_revision(candidate_pin, root, revision)`을 호출합니다. `root`는 신뢰하는 로컬 합성 fixture 저장소의 경로이고, `revision`은 정정본의 정확한 SHA-256입니다. 후보 핀은 #84와 같은 `commit:session_sha256` 형식입니다. 호출자가 만든 cuts나 이력 파일은 입력받지 않습니다.
+이미 검증된 기준 핀으로 연 `SyntheticLab`에서 `run = lab.evaluate_revision(candidate_pin, root, revision)`을 호출합니다. `root`는 신뢰하는 로컬 합성 fixture 저장소의 경로이고, `revision`은 정정본의 정확한 SHA-256입니다. 후보 핀은 `verify-input` 명령에 넣는 값과 같은 `<승인된 전체 커밋>:<승인된 세션 SHA-256>` 형식입니다. 호출자가 만든 cuts나 이력 파일은 입력받지 않습니다.
 
 이 경로는 EL7 장면 하나만 재생합니다. 매체 401, 세션 101, 원본 201, 허가 루트 301의 dev 장면(0~3,400,000µs)에서 부모가 있는 시도 라벨 601을 평가합니다. 양쪽 핀에 각각 같은 검정 프레임 35장을 10Hz로 전달합니다. `run.baseline`과 `run.candidate`에는 각 실행에서 얻은 구간, 구간별 귀속 관측, 귀속 평가가 있고, `run.history`에는 두 실행의 검증된 입력 digest와 해당 revision의 시간 집계가 있습니다.
 
