@@ -94,6 +94,9 @@ int main(void) {
     CHECK(unknown_event, RUN(start, EVENT(TICK, START), (StationEvent){.kind = 99, .at_us = START + 1}) == OBS_UNKNOWN);
     CHECK(tick_between, RUN(start, match, sent, EVENT(TICK, START + 25), clean) == OBS_CANDIDATE);
     CHECK(unsent_again, RUN(start, match, sent, pending, clean) == OBS_UNKNOWN);
+    CHECK(late_without_requery, RUN(start, match, sent, pending, STATUS(CLEAN, START + 50, sent.at_us)) == OBS_UNKNOWN);
+    CHECK(hv_as_query, RUN(start, match, STATUS(CLEAN, START + 30, match.at_us)) == OBS_UNKNOWN);
+    CHECK(pending_as_query, RUN(start, match, sent, pending, STATUS(CLEAN, START + 50, pending.at_us)) == OBS_UNKNOWN);
     CHECK(early_error, RUN(start, STATUS(ERROR, START + 1, 0), match, sent, clean) == OBS_UNKNOWN);
     CHECK(late_query, RUN(start, match, EVENT(HS_SENT, END)) == OBS_UNKNOWN);
     CHECK(late_pending, RUN(start, match, sent, STATUS(PENDING, END, START + 20)) == OBS_UNKNOWN);

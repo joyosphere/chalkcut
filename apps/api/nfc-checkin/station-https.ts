@@ -1,5 +1,5 @@
 import { createServer } from 'node:https';
-import type { Pool } from 'pg';
+import pg, { type Pool } from 'pg';
 import { trialStationAttempt } from './station-attempt.js';
 import { isTrialId } from './station-authorization.js';
 import { trialStationClaim } from './station-job-claim.js';
@@ -25,7 +25,10 @@ export function trialStationHttps(db: Pool, current: () => unknown, tls: { key: 
       if (!job) return empty(204);
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify(job));
-    } catch {
+    } catch (error) {
+      const route = jobId === undefined ? '/trial/claim' : '/trial/attempt';
+      const kind = error instanceof pg.DatabaseError ? 'DatabaseError' : error instanceof Error ? 'Error' : 'NonError';
+      console.error(JSON.stringify({ route, error: kind }));
       empty(500);
     }
   });
