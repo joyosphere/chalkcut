@@ -9,6 +9,7 @@ const { skills: locked } = JSON.parse(read('skills-lock.json'));
 // 공개 사본은 Git이 추적하는 파일로 만든다. 로컬에만 있는 참고 자료는 세지 않는다.
 const tracked = execFileSync('git', ['ls-files', '-z', '.agents/skills', '.claude/skills'], { encoding: 'utf8' })
   .split('\0').filter(path => path && lstatSync(path, { throwIfNoEntry: false }));
+const licence = /^(licen[cs]e|copying|notice)/i;
 const folders = [...new Set(tracked.flatMap(path => path.match(/^\.agents\/skills\/([^/]+)\//)?.[1] ?? []))].sort();
 
 function rows() {
@@ -22,7 +23,16 @@ function rows() {
 
 test('잠금 파일의 모든 외부 스킬이 폴더 안에 라이선스 원문을 둔다', () => {
   const missing = Object.keys(locked).filter(name => !tracked.some(path =>
-    path.startsWith(`.agents/skills/${name}/`) && /^(licen[cs]e|copying|notice)/i.test(path.split('/')[3])));
+    path.startsWith(`.agents/skills/${name}/`) && licence.test(path.split('/')[3])));
+  assert.deepEqual(missing, []);
+});
+
+test('발췌했다고 적은 스킬의 행이 폴더 안에 있는 원본 라이선스 사본을 가리킨다', () => {
+  const missing = rows().filter(row => row.stays && row.line.includes('발췌')).filter(({ name, line }) => {
+    const links = [...line.matchAll(/\]\(\.\.\/([^)#]+)\)/g)].map(match => match[1]);
+    return !links.some(path => path.startsWith(`.agents/skills/${name}/`)
+      && licence.test(path.split('/')[3]) && tracked.includes(path));
+  }).map(row => row.name);
   assert.deepEqual(missing, []);
 });
 
