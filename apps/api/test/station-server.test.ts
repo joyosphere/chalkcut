@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:https';
+import { connect } from 'node:net';
+import { networkInterfaces } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { dirname } from 'node:path';
 import { test, type TestContext } from 'node:test';
 
@@ -77,6 +80,10 @@ async function running(t: TestContext, flags = args) {
 test('loopback TLS denies a wrong token and logs only the connection and jobs', async t => {
   const { child, finish, post, url, certificate, jobs } = await running(t);
   assert.match(url, /^https:\/\/127\.0\.0\.1:\d+$/);
+  const local = Object.values(networkInterfaces()).flat().find(ip => ip?.family === 'IPv4' && !ip.internal);
+  assert.ok(local);
+  const probe = connect(Number(new URL(url).port), local.address);
+  await assert.rejects(once(probe, 'connect'), { code: 'ECONNREFUSED' }).finally(() => probe.destroy());
   assert.deepEqual(await post('cd'.repeat(32)), { code: 403, body: '' });
   child.kill('SIGINT');
   assert.deepEqual(await finish(), { code: 0, out: JSON.stringify({ url, certificate, jobs }) + '\n', err: '' });
@@ -133,3 +140,20 @@ for (const [name, sql] of [
     assert.deepEqual(await finish(), { code: 1, out: '', err: 'Station trial failed.\n' });
   });
 }
+
+test('losing the parent during migration still removes PostgreSQL', async t => {
+  const dir = mkdtempSync('/tmp/station-test.');
+  t.after(() => rmSync(dir, { recursive: true }));
+  const node = dir + '/node';
+  writeFileSync(node, `#!/bin/sh
+echo "$CHALKCUT_TEST_SOCKET" > "$0.tmp" && mv "$0.tmp" "$0.root"
+exec "${process.execPath}" "$@"`, { mode: 0o700 });
+  const { child, finish } = launch(t, args, { PATH: dir + ':' + process.env.PATH });
+  for (let i = 0; !existsSync(node + '.root') && i < 1500; i++) await delay(20);
+  const root = readFileSync(node + '.root', 'utf8').trim();
+  assert.match(root, /^\/tmp\/chalkcut-pg\.[A-Za-z0-9]+$/);
+  child.kill('SIGKILL');
+  await finish();
+  for (let i = 0; existsSync(root) && i < 1000; i++) await delay(20);
+  assert.equal(existsSync(root), false, root);
+});

@@ -59,6 +59,7 @@ async function serve(options: ReturnType<typeof settings>, prepare: typeof seed)
   process.on('SIGTERM', stop.resolve);
   // Only the parent handles terminal signals. EOF also cleans up if the parent exits.
   const fixture = spawn('sh', ['-ec', `
+    trap '' PIPE
     . ./test/support/postgres.sh
     node ../../packages/db/migrate.mjs
     echo "$root"
