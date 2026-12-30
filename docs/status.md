@@ -197,7 +197,7 @@ NFC 현장 접수와 새 마커 판독은 아직 구현·검증하지 않았다.
 
 ## 발췌한 원본의 라이선스 파일
 
-2026-12-30 21:12 KST · 자체 스킬이 외부 저장소에서 발췌한 부분의 라이선스 파일이 없으면 [스킬 검사](agent-instructions.md#외부-스킬의-라이선스)가 실패한다. [PR #2](https://github.com/joyosphere/chalkcut/pull/2)로 병합했고(`0c15432`), `exposure`와 `verify` 두 건(Ubuntu, macOS)이 통과했다. `api`와 `Engine unit tests`는 경로 조건에 해당하지 않아 실행되지 않았다. 지금 해당하는 스킬은 `chalkcut-esp32-firmware` 하나다. 외부 저장소의 내용을 발췌한 스킬을 추가하면 [라이선스 표](skill-licenses.md)의 행에 발췌했다고 적고 폴더 안의 라이선스 사본을 링크한다.
+2026-12-30 21:12 KST · 자체 스킬이 외부 저장소에서 발췌한 부분의 라이선스 파일이 없으면 [스킬 검사](agent-instructions.md#외부-스킬의-라이선스)가 실패한다. [PR #2](https://github.com/joyosphere/chalkcut/pull/2)로 병합했고(`0c15432`), `exposure`와 `verify` 두 건(Ubuntu, macOS)이 통과했다. `api`와 `Engine unit tests`는 경로 조건에 해당하지 않아 실행되지 않았다. 스킬 검사는 어느 워크플로도 실행하지 않아 로컬에서만 확인했으며 [CI3](open-issues.md)에 남아 있다. 지금 해당하는 스킬은 `chalkcut-esp32-firmware` 하나다. 외부 저장소의 내용을 발췌한 스킬을 추가하면 [라이선스 표](skill-licenses.md)의 행에 발췌했다고 적고 폴더 안의 라이선스 사본을 링크한다.
 
 ## F1 · 의존성 보안 경보
 
