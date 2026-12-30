@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { parse } from 'yaml';
 import { audit, refusals } from './workflows.mjs';
 
 const sha = 'a'.repeat(40);
@@ -89,4 +90,39 @@ test('목록이 지정한 워크플로는 읽지 않고, 목록이 없으면 모
 test('목록에 없는 추적 워크플로에 금지한 구성이 없다', () => {
   const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0');
   assert.deepEqual(audit(files, (file) => readFileSync(file, 'utf8')), []);
+});
+
+const SUITE = 'node --test scripts/docs.test.mjs scripts/harness/*.test.mjs';
+// 추적 워크플로에서 명령이 SUITE와 글자까지 같은 단계를 찾는다. `|| true`를 붙이면 다른 명령이다.
+const suites = () =>
+  execFileSync('git', ['ls-files', '-z', '.github/workflows'], { encoding: 'utf8' })
+    .split('\0')
+    .filter(Boolean)
+    .map((file) => parse(readFileSync(file, 'utf8')))
+    .flatMap((workflow) =>
+      Object.values(workflow.jobs).flatMap((job) =>
+        (job.steps ?? []).filter((step) => step.run?.trim() === SUITE).map((step) => ({ workflow, job, step })),
+      ),
+    );
+
+// 이 파일은 필수 검사인 exposure도 실행하므로 하네스 워크플로를 지우거나 고친 PR에서도 아래 두 시험이 실행된다.
+test('문서와 하네스 시험을 실행하는 작업이 하나 있고, 시험의 실패를 숨기는 설정이 없다', () => {
+  const found = suites();
+  assert.equal(found.length, 1, SUITE + '를 실행하는 단계의 수');
+  const [{ workflow, job, step }] = found;
+  // if, continue-on-error, shell, defaults, needs처럼 단계를 건너뛰거나 종료 코드를 바꿀 수 있는 키는 허용하지 않는다.
+  const extra = (node, ...allowed) => Object.keys(node).filter((key) => !allowed.includes(key));
+  assert.deepEqual(extra(workflow, 'name', 'on', 'permissions', 'jobs'), [], '워크플로의 키');
+  assert.deepEqual(extra(job, 'name', 'runs-on', 'timeout-minutes', 'steps'), [], '작업의 키');
+  assert.deepEqual(extra(step, 'name', 'run'), [], '단계의 키');
+  assert.deepEqual(workflow.permissions, { contents: 'read' });
+  // 적지 않으면 멈춘 시험이 GitHub의 기본값인 6시간 동안 실행된다.
+  assert.ok(job['timeout-minutes'] <= 10, '제한 시간');
+});
+
+test('문서와 하네스 시험은 경로나 브랜치로 거르지 않고 모든 PR에서 실행한다', () => {
+  const [found] = suites();
+  assert.ok(found, SUITE + '를 실행하는 워크플로가 없다');
+  // 문서의 상대 링크는 트리의 어느 파일이든 가리킬 수 있어서, 경로를 적으면 읽는 파일이 빠진다.
+  assert.deepEqual(found.workflow.on, { pull_request: null });
 });
