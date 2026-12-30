@@ -1,0 +1,5 @@
+# What the engine suites in .github/workflows/engine-unit.yml import. FFmpeg comes from the system.
+-r requirements-model-pin.txt
+av==19.1.0
+numpy==2.6.0
+opencv-python-headless==5.1.0.95
