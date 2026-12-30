@@ -66,6 +66,7 @@ async function serve(options: ReturnType<typeof settings>, prepare: typeof seed)
     read done || :
   `], { cwd: api, env, detached: true, stdio: ['pipe', 'pipe', 'ignore'] });
   const closed = once(fixture, 'close');
+  let fixtureCode: number | null;
   try {
     const lines = createInterface({ input: fixture.stdout });
     const [root] = await Promise.race([once(lines, 'line'), closed]);
@@ -101,8 +102,9 @@ async function serve(options: ReturnType<typeof settings>, prepare: typeof seed)
     } finally { await db.end(); }
   } finally {
     fixture.stdin.end();
-    if ((await closed)[0] !== 0) throw Error();
+    [fixtureCode] = await closed;
   }
+  if (fixtureCode !== 0) throw Error();
 }
 
 export async function start(prepare = seed) {
