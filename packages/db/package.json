@@ -1,0 +1,9 @@
+{
+  "name": "@chalkcut/db",
+  "private": true,
+  "type": "module",
+  "volta": { "extends": "../../package.json" },
+  "scripts": { "generate": "drizzle-kit generate", "migrate": "node migrate.mjs" },
+  "dependencies": { "drizzle-orm": "0.45.4", "pg": "8.23.1" },
+  "devDependencies": { "drizzle-kit": "0.31.11" }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@chalkcut/ui", "private": true, "type": "module",
+  "volta": { "extends": "../../package.json" },
+  "sideEffects": ["**/*.css.ts"],
+  "exports": {
+    "./style": "./src/style.ts", "./tokens": "./src/tokens/contract.css.ts",
+    "./themes/checkin": "./src/tokens/checkin.css.ts", "./themes/library": "./src/tokens/library.css.ts",
+    "./photo-fade": "./src/primitives/photo-fade.ts", "./photo-fade.css": "./src/primitives/photo-fade.css.ts"
+  },
+  "dependencies": { "@vanilla-extract/css": "1.21.3" },
+  "devDependencies": { "vite": "8.4.1", "@vanilla-extract/vite-plugin": "5.2.6" }
+}

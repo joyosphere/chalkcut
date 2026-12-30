@@ -1,0 +1,29 @@
+@font-face { font-family:Bodoni; src:url("../../../../apps/web/public/checkin/fonts/bodoni-moda.ttf"); font-weight:400 900; font-display:swap }
+@font-face { font-family:Space; src:url("../../../../apps/web/public/checkin/fonts/spacegrotesk.ttf"); font-weight:400 700; font-display:swap }
+:root { --wall:#0a0b09; --chalk:#fafbf7; --lime:#d4ff27; --inset:min(5.8vw,32px) }
+* { box-sizing:border-box }
+body { margin:0; background:#f2f1eb; color:var(--wall); font:1rem/1.5 system-ui,sans-serif; overflow-wrap:anywhere }
+main, aside { padding:max(22px,env(safe-area-inset-top)) max(var(--inset),env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(var(--inset),env(safe-area-inset-left)) }
+main { color:var(--chalk); font:500 1.125rem/1.4 Space,sans-serif; background:radial-gradient(circle,#030403 1.5px,#30312a 2px 3px,transparent 3.5px) 10px 12px/46px 46px,var(--wall) }
+main:not([hidden]) { display:flex; flex-direction:column; min-height:calc(100svh - 56px) }
+main img { width:clamp(88px,26vw,118px); margin-bottom:clamp(30px,8svh,80px) }
+#screen, section { display:flex; flex-direction:column; flex:1; scroll-margin-top:100vh }
+h1 { margin:0 0 22px; font:550 clamp(2.5rem,16vw,5rem)/1 Bodoni,serif; letter-spacing:-.028em; text-wrap:balance; max-width:10ch }
+p { margin:0 0 22px; max-width:36ch; text-wrap:pretty }
+figure { position:relative; margin:auto; width:min(62vw,37svh,320px); aspect-ratio:1; background:url("../../nfc-chalk.webp") left center/200% auto no-repeat }
+figure b { position:absolute; top:3%; right:-5%; width:22%; text-align:center; color:var(--wall); background:#e4dfc9; rotate:8deg; font:700 min(11vw,7svh,56px)/1.18 Bodoni,serif }
+main:has(#C06) { background:var(--wall) }
+#C06 figure { max-width:100%; background:url("../hold.svg") center/contain no-repeat }
+#C06 b { inset:auto auto 4% -4%; width:auto; padding:.25em .6em; rotate:-9deg; font:700 min(1.25rem,6vw)/1.2 Space,sans-serif; background:var(--lime) }
+.photo { flex:1; min-height:35svh; margin:0 0 26px; background:url("../../../../apps/web/public/checkin/frames/rear/action-3.webp") center 42%/cover; filter:grayscale(1); border-radius:56% 44% 23% 77%/65% 27% 73% 35% }
+button, a, label { font:inherit; color:inherit; cursor:pointer; min-height:44px; padding:.65em 0; text-underline-offset:.25em }
+button { background:var(--wall); border:0; color:var(--chalk); padding:.8em 1em }
+main button { background:var(--lime); color:var(--wall); font-weight:700; font-size:1.25rem }
+nav, #actions { display:flex; flex-wrap:wrap; gap:8px 16px; margin-top:12px }
+output, label:not([hidden]) { display:block; margin-top:12px }
+aside { word-break:keep-all }
+a[aria-current=page] { font-weight:750; text-decoration-thickness:3px }
+button:hover, button:active { filter:brightness(.9) }
+:focus { outline:none }
+button:focus-visible, label:has(:focus-visible), a:focus-visible { text-decoration:underline 3px; color:var(--lime); background:var(--wall) }
+aside button:focus-visible { background:#34372e }

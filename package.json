@@ -1,0 +1,22 @@
+{
+  "name": "chalkcut", "private": true, "packageManager": "npm@11.21.3", "workspaces": ["apps/*", "packages/*"],
+  "volta": { "node": "26.15.1" },
+  "scripts": {
+    "demo:local": "tsc -p apps/clip-library/server && tsc -p apps/checkin/server/local && exec env -i PATH=\"$PATH\" node apps/checkin/server/.build/local/checkin/server/local/web.js",
+    "test": "turbo run test --cache=local: --filter=@chalkcut/api",
+    "migrate": "turbo run migrate --cache=local: --filter=@chalkcut/db",
+    "typecheck:clip-uploads": "tsc -p apps/clip-library/server/tsconfig.json --noEmit",
+    "build:clip-uploads": "tsc -p apps/clip-library/server/tsconfig.json",
+    "test:clip-uploads": "npm run build:clip-uploads && node --test apps/clip-library/server/.build/test/clip-uploads.test.js apps/clip-library/server/.build/test/clip-access.test.js",
+    "typecheck:clip-library-tests": "tsc -p apps/clip-library/test/tsconfig.json",
+    "typecheck:ui": "tsc -p packages/ui/tsconfig.json",
+    "lint:ui": "biome lint . --vcs-enabled=true --vcs-client-kind=git --vcs-use-ignore-file=true && node scripts/ui-lint.test.mjs",
+    "build:ui": "npm run build -w @chalkcut/web && node scripts/ui-build.test.mjs",
+    "test:ui": "vitest run --config packages/ui/vitest.config.ts"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11", "turbo": "2.11.13",
+    "@vitest/browser-playwright": "5.1.2", "vitest": "5.1.2", "typescript": "7.0.2",
+    "@biomejs/biome": "2.6.9", "playwright": "1.65.2", "axe-core": "4.11.1", "yaml": "2.9.1"
+  }
+}

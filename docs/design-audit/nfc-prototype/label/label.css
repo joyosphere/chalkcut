@@ -1,0 +1,62 @@
+@font-face {
+  font-family: Space;
+  src: url("../../../../apps/web/public/checkin/fonts/spacegrotesk.ttf");
+  font-weight: 400 700;
+}
+body {
+  margin: auto;
+  max-width: 30rem;
+  color: #151612;
+  background: #f2f1eb;
+  font: 1rem/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+main {
+  position: relative;
+  font-size: 3.15mm;
+  aspect-ratio: 1;
+  background: white;
+  color: black;
+}
+main > * { position: absolute; }
+img { width: 39%; left: 30.5%; top: 4.5%; filter: brightness(0); }
+svg { width: 71%; left: 14.5%; top: 12.6%; }
+span {
+  inset: 88% 5% auto;
+  text-align: center;
+  font: 600 1em/1.25 Space, sans-serif;
+}
+@media screen {
+  body {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  header, aside { padding: 1rem min(4vw, 1rem); }
+  h1, aside { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+  h1 { margin: 0; justify-content: space-between; font-size: 1.35rem; }
+  small { font: 600 1rem Space, sans-serif; }
+  p { margin: .5rem 0 0; word-break: keep-all; }
+  button {
+    flex: auto;
+    min-height: 44px;
+    padding: .5rem;
+    border: 1px solid;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  button[aria-pressed="true"] { color: white; background: #151612; }
+  button:hover, button:focus-visible {
+    outline: none;
+    text-decoration: underline 2px;
+    text-underline-offset: .2em;
+  }
+  button:focus-visible { background: #d4ff27; color: #151612; }
+}
+@page { size: 100mm 100mm; margin: 0; }
+@media print {
+  body, main { width: 100mm; height: 100mm; background: white; }
+  span { font-size: 3.15mm; }
+  header, aside { display: none; }
+}

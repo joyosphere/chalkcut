@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Your clips · ChalkCut prototype</title><link rel="stylesheet" href="clips.css">
+<details><summary>Prototype · <span id="unit"></span> · Demo controls</summary><nav>
+  <button>L01</button><button>L02</button><button>L03</button><button>L04</button><button>L05</button>
+  <button>Loading</button><button>Error</button><button>Revoke</button><button>Expire one</button><button>Expire all</button>
+  <button>Session expired</button><button>Partial failure</button><p>Synthetic clips · No real sharing or saving. Last preparation: <output id="attempt"></output></p></nav></details>
+<main><header><img alt="ChalkCut" width="104" src="/apps/web/public/checkin/chalkcut-wordmark.svg"><button id="select">Select</button></header>
+<div id="feed" tabindex="-1"></div><footer hidden><span id="count" role="status"></span><button id="download" aria-label="Download">Download</button></footer></main>
+<section id="player" hidden><div id="film"><video muted playsinline autoplay></video>
+<header><strong id="label"></strong><button id="close" aria-label="Close clip player">×</button></header>
+<input type="range" aria-label="Seek" min="0" max="8" step=".1" value="0"><footer><button id="play">Play</button><samp></samp></footer></div></section>
+<section id="save" hidden><p role="status"></p><button id="prepare"></button><button id="back">Back to selection</button></section>
+<aside id="share" hidden>Mock share menu<p id="payload"></p><button id="cancel">Cancel</button></aside>
+<script type="module" src="clips.js"></script></html>

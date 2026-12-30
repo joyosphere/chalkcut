@@ -1,0 +1,45 @@
+# Runs the same `npm test` as apps/api/README.md (temporary PostgreSQL cluster via apps/api/test/run.sh).
+# The verify-release job of the deploy workflow in the operations repository does not run these tests yet.
+name: API tests
+on:
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'packages/db/**'
+      - 'apps/checkin/server/**'
+      - 'package*.json'
+      - 'turbo.json'
+      - '.github/workflows/api-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Default pull_request checkout: the merge commit, so the tests see what main would get.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: apps/api/package.json
+      - name: Install PostgreSQL 18.7 server and client
+        # Both private clusters check server_version_num against the development image.
+        run: |
+          set -euo pipefail
+          key=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          sudo install -d "$(dirname "$key")"
+          sudo curl -fsSL -o "$key" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          gpg --show-keys --with-colons "$key" | grep -Fx 'fpr:::::::::B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8:' >/dev/null
+          echo "deb [signed-by=$key] https://apt-archive.postgresql.org/pub/repos/apt noble-pgdg-archive main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg-archive.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-18=18.7-1.pgdg24.04+5 postgresql-client-18=18.7-1.pgdg24.04+5
+          echo /usr/lib/postgresql/18/bin >> "$GITHUB_PATH"
+      - run: npm ci --include=optional
+      # dev-login.test.ts drives Chromium and WebKit; openssl is preinstalled on ubuntu-24.04.
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - run: npm test

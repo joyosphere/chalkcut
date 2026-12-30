@@ -1,0 +1,35 @@
+import { createServer } from 'node:https';
+import type { Pool } from 'pg';
+import { trialStationAttempt } from './station-attempt.js';
+import { isTrialId } from './station-authorization.js';
+import { trialStationClaim } from './station-job-claim.js';
+
+const attemptPrefix = '/trial/attempt/';
+
+export function trialStationHttps(db: Pool, current: () => unknown, tls: { key: Buffer; cert: string }) {
+  const claim = trialStationClaim(db, current);
+  const attempt = trialStationAttempt(db, current);
+  const server = createServer({ key: tls.key, cert: tls.cert }, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const empty = (status: number) => res.writeHead(status).end();
+    const jobId = req.url?.startsWith(attemptPrefix) ? req.url.slice(attemptPrefix.length) : undefined;
+    if (req.method !== 'POST' || (req.url !== '/trial/claim' && !isTrialId(jobId)) ||
+        req.headers['transfer-encoding'] !== undefined || (req.headers['content-length'] ?? '0') !== '0') {
+      return empty(400);
+    }
+
+    try {
+      if (jobId !== undefined) return empty(await attempt(req, jobId) === 'recorded' ? 204 : 403);
+      const job = await claim(req);
+      if (job === 'denied') return empty(403);
+      if (!job) return empty(204);
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify(job));
+    } catch {
+      empty(500);
+    }
+  });
+  // Keep the byte limit, but never hide a late duplicate Authorization field.
+  server.maxHeadersCount = 0;
+  return server;
+}

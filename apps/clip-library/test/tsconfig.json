@@ -1,0 +1,7 @@
+{
+  "extends": "../../../packages/ui/tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true
+  },
+  "include": ["./**/*.ts"]
+}

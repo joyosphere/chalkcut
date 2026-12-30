@@ -1,0 +1,21 @@
+{
+  "name": "@chalkcut/clip-library",
+  "private": true,
+  "type": "module",
+  "volta": { "extends": "../../package.json" },
+  "exports": {
+    "./server/member-clips": {
+      "types": "./server/src/modules/clip-access/member-clips.ts",
+      "default": "./server/.build/src/modules/clip-access/member-clips.js"
+    },
+    "./server/record-receipt": {
+      "types": "./server/src/modules/clip-uploads/record-receipt.ts",
+      "default": "./server/.build/src/modules/clip-uploads/record-receipt.js"
+    },
+    "./server/confirm-clip-storage": {
+      "types": "./server/src/modules/clip-uploads/confirm-clip-storage.ts",
+      "default": "./server/.build/src/modules/clip-uploads/confirm-clip-storage.js"
+    },
+    "./local/clip-test-pattern.mp4": "./test/fixtures/clip-test-pattern.mp4"
+  }
+}

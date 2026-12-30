@@ -1,0 +1,12 @@
+.git
+**/node_modules
+**/.build
+apps/web/dist
+.omx
+.turbo
+**/.ui-screenshots
+**/.env*
+**/*.log
+
+**/.pulumi
+**/Pulumi.*.yaml

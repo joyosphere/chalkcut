@@ -1,0 +1,34 @@
+# Runs after the push: a hit means the value is already public. Rules and limits: docs/harness.md
+name: Exposure
+on:
+  pull_request:
+    # `edited` covers a title or body changed after the pull request was opened.
+    types: [opened, synchronize, reopened, edited]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  exposure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: apps/api/package.json
+          # Without this, setup-node caches npm because package.json has packageManager.
+          package-manager-cache: false
+      # Titles, bodies and branch names are outsiders' text: the script reads them from GITHUB_EVENT_PATH.
+      - name: Check commits, branch name, title and body
+        run: node scripts/harness/exposure.mjs
+      - name: Check the workflow policy
+        if: always()
+        run: |
+          npm ci --ignore-scripts
+          node --test scripts/harness/workflows.test.mjs

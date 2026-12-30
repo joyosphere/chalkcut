@@ -1,0 +1,282 @@
+# E2P · ZD421 합성 라벨 단일 전송 시험
+
+[ESP-IDF v5.5.7](https://github.com/espressif/esp-idf/releases/tag/v5.5.7)의 USB Host를 쓴다. [6.x에서 분리된 USB 의존성](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/migration-guides/release-6.x/6.0/peripherals.html)을 승인하면 버전을 재검토한다. 격리한 `IDF_TOOLS_PATH`로 SDK에서 `bash install.sh esp32s3`와 `. ./export.sh`를 실행한 뒤 이 디렉터리에서 검사한다.
+Node.js 26.15.1에서 [체크인 서버 생성기](../../apps/checkin/server/src/render-trial-label-zpl.ts)를 빌드할 때만 호출한다. [두 합성 작업](label.mjs)은 각각 이미지 하나에 고정한다. 같은 후보를 다시 빌드해도 ID와 시도 키는 바뀌지 않는다.
+
+```sh
+set -e
+out=$(mktemp -d)
+for w in 72 76; do
+  idf.py -B "$out/$w" -D SDKCONFIG="$out/$w/sdkconfig" -D TRIAL_MM="$w" build
+  python test/layout.py "$out/$w"
+  cc -std=c11 -Wall -Wextra -Werror -Imain -Itest -I"$out/$w" main/trial.c test/host.c -o "$out/$w/host"
+  "$out/$w/host"
+done
+TRIAL_DIR="$out" node --test test/labels.test.mjs
+```
+
+## E2V 작업별 응답
+
+기본 검사에 이어 라벨과 해석기를 호스트에서 먼저 검증한다. 보드 앱에 연결하는 선택 사항은 [E2U](#e2u-usb-응답-관찰)에 있다.
+
+```sh
+for w in 72 76; do
+  dir="$out/v$w"
+  mkdir "$dir"
+  node label.mjs "$w" "$dir/label.h" chalkcut_e2v
+  cc -std=c11 -Wall -Wextra -Werror -DJOB_RESPONSE -Imain -Itest -I"$dir" main/trial.c test/host.c -o "$dir/host"
+  "$dir/host"
+done
+TRIAL_DIR="$out" node --test test/response.test.mjs
+```
+
+- [Zebra `^FN`](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-fn.html)으로 합성 주소 첫 줄에 번호 1을 붙인다. [`^HV`](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hv.html)로 같은 36바이트를 `JOB[UUID]\r\n` 형식으로 요청한다. `^PQ1`을 유지한다. [실물에서 ID 응답을 관찰](T17.md#e2r-usb-응답과-라벨-배출)했지만 급지 정지와의 선후는 미확인이다.
+- [호스트 대역](test/host.c)이 시도 저장소와 USB 전송, 시각을 모의한다. 요청과 라벨 마지막 전송, `~HS` 전송이 끝난 시각을 구분하고 마지막 시각부터 3초 미만, 누적 256바이트까지 관찰한다. 두 응답의 시작과 끝이 같은 묶음에 있으면 시각이 같을 수 있다. 0은 미관측이다.
+- `window`는 시간 경계다. 무응답도, 작업 ID 일치와 상태 세 줄 수신 후 추가 응답이 없는 경우도 여기에 해당한다. `partial`은 잘림, `limit`은 바이트 한도, `usb`는 전송 오류나 분리다. 중복·불일치·형식 오류도 즉시 중단한다. 응답 원문을 남기거나 출력 완료로 판정하거나 재전송하지 않는다. [앱 연결과 실측 조건](T17.md#e2v-작업별-응답)을 별도로 확인한다.
+
+## E2U USB 응답 관찰
+
+`JOB_RESPONSE=ON`으로만 작업별 응답을 관찰한다. [100Hz 가상 시계와 SDK 대역](test/usb.c)으로 [실제 수신 코드](main/main.c)와 해석기를 함께 실행한다. 장비에는 접근하지 않는다.
+
+기본 검사에 이어 규격마다 새 빌드 디렉터리를 사용한다. CMake에 저장된 옵션을 재사용하지 않는다. `VIDEO_SYNC`와 `JOB_RESPONSE`를 함께 켜면 구성을 거부한다.
+
+```sh
+for w in 72 76; do
+  dir="$out/usb$w"
+  idf.py -B "$dir" -D SDKCONFIG="$dir/sdkconfig" -D TRIAL_MM="$w" -D JOB_RESPONSE=ON build
+  python test/layout.py --response "$w" "$dir"
+  cc -std=c11 -Wall -Wextra -Werror -DJOB_RESPONSE -Imain -Itest -I"$dir" main/trial.c test/host.c -o "$dir/host"
+  "$dir/host"
+  cc -std=c11 -Wall -Wextra -Werror -DJOB_RESPONSE -Imain -Itest -I"$dir" main/trial.c test/usb.c -o "$dir/usb"
+  "$dir/usb"
+done
+```
+
+- [USB Host](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html)의 비동기 전송에는 자체 시간 제한이 없다. [부팅 후 단조 시각](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/esp_timer.html)으로 요청 처리 시작과 라벨 마지막 OUT, `~HS` OUT 완료 콜백을 각각 `request_us`, `out_us`, `status_out_us`에 기록한다. 마지막 시각부터 3초 미만, 누적 256바이트까지 관찰한다. 대기 해제와 로그 처리는 더 늦을 수 있다.
+- `hv`와 `hs`의 `first_us`·`end_us`는 첫 바이트와 마지막 경계를 받은 IN 콜백 시각이다. 합쳐져 오면 같을 수 있고 0은 미관측이다. `match`는 ID 일치 여부, `frames`는 상태 줄 수다. 원문을 남기지 않는다. 쌍을 받아도 중복을 살핀다. 빈 패킷은 같은 마감 안에서 다시 읽고 마감 시각부터 도착한 데이터는 제외한다.
+- `window`는 줄 경계에서 마감한 경우다. 무응답, ID만 도착하거나 상태 한 줄만 온 경우도 포함한다. 작업 ID 일치와 상태 세 줄을 모두 관찰하고 마감한 기록은 `match=1 frames=3 stop=window`다. `partial`은 줄 중간에서 마감한 경우다. `limit`은 256바이트 소진 또는 초과, `malformed`는 형식 오류, `duplicate`는 중복, `mismatch`는 ID 불일치다.
+- `usb`는 분리, 제출·완료·이벤트 처리 또는 대기 중인 전송 정리 실패다. [정지와 비우기](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/usb_host.c) 뒤에도 완료 콜백 전에는 버퍼를 재사용하지 않는다. 관찰 마감은 기본 앱의 `USB timeout` 경고와 구분한다. [실측 조건](T17.md#e2u-usb-응답-관찰)을 따르며 출력 완료로 판정하거나 재전송하지 않는다.
+
+## E2N USB 전송 중단
+
+위 두 규격의 기본·응답 앱을 빌드한 뒤 [100Hz 가상 시계](test/interrupted.c)로 실제 전송 코드를 검사한다. 라벨의 각 조각과 `~HS` 송신(OUT), 응답 수신(IN)마다 3초 대기 초과·정지 실패·분리를 재현한다.
+
+```sh
+for w in 72 76; do
+  dir="$out/$w"
+  cc -std=c11 -Wall -Wextra -Werror -Imain -Itest -I"$dir" main/trial.c test/interrupted.c -o "$dir/interrupted"
+  "$dir/interrupted"
+  dir="$out/usb$w"
+  cc -std=c11 -Wall -Wextra -Werror -DJOB_RESPONSE -Imain -Itest -I"$dir" main/trial.c test/interrupted.c -o "$dir/interrupted"
+  "$dir/interrupted"
+done
+```
+
+- 두 앱은 분리를 감지하면 정리 요청을 생략하고 [정지 성공 뒤에만 비운다](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_host.h#L544-L562). [완료 콜백까지](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_types_stack.h#L148-L150) 버퍼를 재사용하지 않는다. 콜백이 오지 않으면 대기가 계속될 수 있다. 시도 기록을 유지하고 자동으로 다시 보내지 않는다.
+- [엔드포인트 설명자](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_types_ch9.h#L486-L529)의 IN `wMaxPacketSize`가 [USB 2.0 §5.8.3](https://www.usb.org/document-library/usb-20-specification)의 Full Speed 벌크 전송 크기(8·16·32·64바이트)인지 확인한다. 상위 예약 비트가 켜진 값도 거부한다.
+- IN은 [요청량을 채우거나 짧은 패킷을 받으면 완료된다](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_types_stack.h#L202-L203). 취소 시 [수신량이 0일 수 있어](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/hcd_dwc.c#L2555-L2563) 응답 앱은 최대 패킷 하나씩 요청한다. 첫 콜백 시각을 남기고 기존 3초·누적 256바이트 한도를 유지한다. 기본 앱의 단일 256바이트 조회와 [실측 한계](T17.md#e2n-usb-전송-중단)를 구분한다.
+
+## E2M 인쇄 시험과 영상 표시
+
+위 `JOB_RESPONSE=ON` 빌드와 USB 검사에만 [전후 표시](main/video.c)를 연결했다. 기본 앱은 표시하지 않는다. 아래 영상 전용 앱은 프린터 없이 보정할 때 사용한다.
+
+1. [앱 범위와 미실측 조건](T17.md#e2m-인쇄-시험과-영상-표시)을 먼저 대조한다. 장비·촬영·인쇄를 각각 승인받은 뒤 허브 한 명이 같은 부팅에서 D6와 배출구 기준선만 연속 촬영하고 리셋 없이 UART 로그를 수집한다. 작업 ID와 `ZD421 ready`를 확인한 뒤 승인된 한 번만 요청한다. 아래 영상 전용 앱의 재부팅 절차를 섞지 않는다.
+2. `request_us`는 시도 저장 전이다. 저장 후 `init` 소등과 `start` 두 번을 마치고 마지막 소등에서 200ms를 기다린 뒤 라벨을 전송한다. 시작에 실패하면 시도는 남기고 전송하지 않는다. 전송 거부·중단 또는 수신 관찰 종료 후 `end` 세 번을 표시한다. USB 콜백 시각과 `~HS` 완료부터 3초인 수신 마감은 표시 시간과 분리한다.
+3. 마지막 소등과 배출 관찰이 모두 끝날 때까지 기록한다. 아래 영상 동기화 2~4의 11줄과 프레임 대조 방법을 따르되 1초 간격 대신 실제 USB 시험 구간을 쓴다. `E2M`의 작업 ID와 `request_us`를 대조한다. `markers=complete`는 표시 절차만 마쳤다는 뜻이다. `invalid`, 기록 누락, 재부팅 또는 표시 불일치는 시각 근거에서 제외한다. 라벨 전송 도중 중단하면 `E2V` 관찰 로그가 없을 수 있다.
+4. [RMT 전송](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/rmt.html)은 비동기다. 대기 실패 후 첫 정지나 소등 시도 후 정지가 실패하면 파형을 다시 쓰거나 자원을 해제하지 않는다. 표시 오류가 USB 결과를 바꾸지 않는다. 재전송하지 않는다.
+
+## E2F 용지 보충 시험 준비
+
+`PAPER_REFILL`의 기본값은 `OFF`다. 위 기본·응답 검사에 이어 **새 디렉터리**에서만 아래 조합을 쓴다. 이전 빌드의 CMake 캐시를 재사용하지 않는다. 100×100mm 라벨에서 76mm는 마커 폭이다.
+
+```sh
+dir="$out/refill76"
+idf.py -B "$dir" -D SDKCONFIG="$dir/sdkconfig" -D TRIAL_MM=76 -D JOB_RESPONSE=ON -D PAPER_REFILL=ON build
+python test/layout.py --response refill76 "$dir"
+for test in host interrupted usb; do
+  cc -std=c11 -Wall -Wextra -Werror -DJOB_RESPONSE -Imain -Itest -I"$dir" main/trial.c "test/$test.c" -o "$dir/$test"
+  "$dir/$test"
+done
+TRIAL_DIR="$out" node --test test/*.test.mjs
+```
+
+다음은 **별도 승인 후 허브 한 명만** 수행할 실물 절차다. 위 검사는 장비를 사용하지 않는다.
+
+1. [보존·복구 절차](#장비-담당-에이전트의-진입과-중단-절차)에서 대상 보드, 직전 8MiB 사본 두 개의 일치, 복원 가능 여부와 프린터 원래 설정을 확인한다. [이번 앱 범위와 해시](T17.md#e2f-용지-보충-시험-준비)로 전체 바이트를 대조한다. 기존 시도(특히 `verify72`·`verify76`)가 보존되고 `refill76`이 없으며 대기 작업과 자동 배출이 없어야 한다. 불일치나 확인 불가 시 중단한다.
+2. 장비 쓰기·촬영·출력·보충을 각각 승인받고 [전후 표시](#e2m-인쇄-시험과-영상-표시)와 같은 부팅에서 새 ID와 `ZD421 ready`를 확인한다. 초기 용지 상태를 기록하고 한 번만 요청한다. 처음부터 용지가 없었다면 인쇄 중 소진은 미실행이다.
+3. 요청 전부터 소진·보충·재개를 거쳐 급지가 멈추고 대기 작업이 없음을 확인할 때까지 연속 관찰한다. 추가 전송 없이 보충 전후에 나온 완전한 라벨·일부 인쇄·빈 용지를 순서대로 세고 ID와 내용을 대조한다. USB 전송 내역과 구분해 잔여 출력과 자체 재인쇄 가능성을 기록한다.
+4. 관찰 시작·종료와 배출구가 연속으로 확인된 구간에만 0장을 기록한다. 가림·기록 공백은 수량 미확인으로 남긴다. 연결 유실, 재부팅, 관찰 중단, 예상 밖 출력·ID 불일치나 잔여 작업이 있으면 더 조작하지 않는다. 재전송·키 삭제 없이 C08을 유지한다.
+
+## E2T 수동 급지 없는 두 번째 시험
+
+허브는 [E2F](#e2f-용지-보충-시험-준비)와 E2T를 한 번씩 요청했다. [보충 뒤 재인쇄](T17.md#용지-부족-경고와-보충-후-재인쇄)를 관찰했다. 두 작업은 다시 보내지 않는다. 두 번째 앱은 별도 작업 한 건만 담는다. `PAPER_REFILL_NEXT`는 기본값이 `OFF`다. 위 검사에 이어 캐시가 없는 새 디렉터리에서 빌드한다. 두 선택을 함께 켜거나 76mm 응답 앱 외에 두 번째 작업을 지정하면 빌드를 거부한다.
+
+```sh
+dir="$out/refill76next"
+idf.py -B "$dir" -D SDKCONFIG="$dir/sdkconfig" -D TRIAL_MM=76 -D JOB_RESPONSE=ON -D PAPER_REFILL_NEXT=ON build
+python test/layout.py --response refill76next "$dir"
+for test in host interrupted usb; do
+  cc -std=c11 -Wall -Wextra -Werror -DJOB_RESPONSE -Imain -Itest -I"$dir" main/trial.c "test/$test.c" -o "$dir/$test"
+  "$dir/$test"
+done
+TRIAL_DIR="$out" node --test test/*.test.mjs
+```
+
+아래는 두 요청의 시험 절차다. 실제 관찰 범위는 [실물 기록](T17.md#e2t-수동-급지-없는-두-번째-시험)에서 확인한다. 추가 조작은 보류한다. **실물은 허브 한 명만 맡는다.** 촬영·출력·앱 기록·용지 보충과 재개는 각각 검토와 별도 승인을 거친다. 두 시험에서 FEED, 설정 변경, 임의 리셋, 자동 연속 출력과 재전송을 금지한다.
+
+1. **첫 요청은 실행했다.** 첫 앱의 부팅에서 [첫 ID](T17.md#e2f-용지-보충-시험-준비)와 `ZD421 ready`, 용지 두 장과 빈 대기열을 확인한다. [전후 표시](#e2m-인쇄-시험과-영상-표시) 절차로 요청 전부터 배출과 점멸이 끝날 때까지 기록한다. 첫 요청은 한 번으로 제한한다.
+2. **사람이 확인한 뒤에만 다음 앱을 검토한다.** 첫 ID와 내용이 맞는 완전한 한 장, 급지 정지, 한 장 남음, 대기·잔여 작업 없음을 모두 확인하고 첫 작업의 ID·시도 기록·영상과 로그를 보관한다. 소진·경고, 연결 유실, 재부팅, 관찰 공백이나 실물 결과 불명이 있으면 다음 앱으로 넘어가지 않는다. 이 확인은 합성 시험에만 쓰며 C08 판정을 바꾸지 않는다.
+3. 앱 교체를 따로 승인받으면 [보존·복구 절차](#장비-담당-에이전트의-진입과-중단-절차) 1~4에 따라 프린터를 분리하고 보드와 프린터 원래 설정, 복구 방법, 직전 8MiB 사본 두 개의 일치를 확인한다. 기존 시도와 `refill76`의 값·CRC, `refill76next` 부재를 확인한다. [두 번째 앱 범위](T17.md#e2t-수동-급지-없는-두-번째-시험)만 교체하고 부팅 전에 전체 바이트와 시도 보존을 대조한다. 불일치나 확인 불가 시 중단한다.
+4. 두 번째 앱의 부팅에서도 1번과 동일하게 기록한다. 이전 시도 보존과 새 ID의 `ZD421 ready`, 잔량과 빈 대기열을 다시 확인한 뒤 한 번만 요청한다. 부팅별 UART와 D6·배출구 영상을 따로 대조한다. 처음부터 빈 상태, 인쇄 도중 확인한 소진, 완료 뒤 경고, 증거 부족을 구분한다. 보충 뒤에는 추가 요청 없이 잔여 출력과 자체 재인쇄를 관찰한다. 응답만으로 완료를 판정하지 않는다.
+
+## E2L 영상 동기화
+
+위 기본 빌드에 이어 새 디렉터리에서만 `VIDEO_SYNC=ON`을 지정한다. CMake는 값을 기억한다. `chalkcut_e2l`은 부팅마다 한 번 실행하며 라벨 생성기, USB 호스트, 시도 저장소, BOOT 입력 처리를 포함하지 않는다. 프린터는 분리해 둔다.
+
+```sh
+idf.py -B "$out/sync" -D SDKCONFIG="$out/sync/sdkconfig" -D VIDEO_SYNC=ON build
+for w in 72 76; do python test/video.py "$out/$w" "$out/sync"; done
+cc -std=c11 -Wall -Wextra -Werror test/video.c -o "$out/video"
+"$out/video"
+```
+
+[v1.1 회로도 2쪽](https://dl.espressif.com/dl/schematics/SCH_ESP32-S3-DevKitC-1_V1.1_20221130.pdf#page=2)의 D6(SK68XXMINI-HS)는 GPIO38에 연결된다. GPIO48을 쓰는 초기판은 제외한다. [부품 자료 5~8쪽](https://www.rose-lighting.com/wp-content/uploads/sites/53/2020/05/SK68XX-MINI-HS-REV.04-EN23535RGB-thick.pdf#page=5)에 맞춰 20MHz [RMT](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_driver_rmt/include/driver/rmt_tx.h)로 GRB 24비트를 상위 비트부터 보낸다. 0과 1의 고·저 시간은 각각 0.30/0.95µs와 0.70/0.55µs이고 앞뒤에 100µs씩 낮게 유지한다. 회로도의 3.3V는 자료의 전원 범위(3.7~5.5V) 밖이다. 전압을 바꾸지 않는다. [점등은 관찰했다](T17.md#e2l-영상-동기화). 실제 장착 부품과 발광 지연 상한은 미확인이다.
+
+1. [실물 기록과 승인 조건](T17.md#e2l-영상-동기화)을 먼저 확인한다. 별도 승인 후 한 화면에 D6와 배출구 기준선만 담는다. 사람·회원 정보·화면은 제외한다. 프린터를 분리하고 촬영부터 시작한다. 5의 리셋 없는 UART 로그 수집을 시작한 뒤 부팅까지 별도 승인된 경우에만 RESET을 한 번 눌러 `E2L offline`을 확인한다. 포트를 열면서 이미 부팅했다면 다시 누르지 말고 중단한다. 마지막 소등 뒤까지 영상과 로그를 연속 기록한다. BOOT는 누르지 않는다.
+2. `E2L offline` 뒤 `init` 소등, 200ms 뒤 `start` 녹색 두 번, 1초간 소등 후 `end` 세 번과 최종 소등을 확인한다. 각 점등과 사이의 소등은 200ms씩 대기한다. 정상 기록은 11줄과 `E2L done`이다. `step`과 `on`별로 부팅 후 단조 시각 `pre_us`(전송 요청 직전)와 `post_us`(완료 대기 직후)를 짝짓는다. 실제 빛이 바뀐 시각은 별도로 확인해야 한다.
+3. 각 변화 직전과 직후 프레임의 실제 표시 시각(PTS) 구간을 기록한다. 앞뒤 점등의 영상 구간을 보드 전송 구간과 대응시켜 시계 차이를 선형 보간하고 나머지 변화와 대조한다. 프레임 간격·노출·행별 판독·보간 잔차와 별도 검증한 발광 지연 상한을 오차에 포함한다. 지연 상한이 없거나 구간이 겹치면 선후를 판정하지 않는다.
+4. 로그·프레임 누락, 재부팅, 시각 역전, 표시 불일치, `err`가 0이 아닌 경우나 `E2L failed`가 나오면 중단한다. 전송 거부 또는 100ms 대기 만료 시 채널을 정지한 뒤 가능하면 `abort`로 소등만 한 번 시도한다. 소등을 보장할 수 없으므로 해당 영상을 판정에서 제외하고 원인을 확인한다.
+
+## 장비 담당 에이전트의 진입과 중단 절차
+
+아래 앱 범위와 인쇄 절차는 E2P용이다. E2L은 1~4의 보존·복구 조건을 따르되 [별도 앱 범위](T17.md#e2l-영상-동기화)를 재확인하고 5의 로그 관찰과 위 촬영 절차의 별도 승인된 부팅만 진행한다.
+
+[ESP32-S3-DevKitC-1 v1.1](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html) N8R8에서 Mac은 CP2102N UART로 보드 전원·관리·로그만 맡는다. 네이티브 USB OTG는 ZD421 호스트로 쓴다. USB 포트가 주변기기에 5V를 공급한다고 가정하지 않는다. [실물 기록](T17.md)의 배선은 시험용이다.
+
+1. 위 검사를 마치고 [장비 담당자 한 명만](../../docs/nfc-checkin-plan.md#2단계-실물-시험-순서와-중단-조건) 대상 보드·프린터 설정·원본과 복원 방법을 확인한다. 승인된 이미지의 SHA-256과 실제 `flasher_args.json`을 대조한다. 두 빌드 모두 부트로더·파티션 표·앱 세 영역과 `hard_reset`을 지정하므로 일괄 `idf.py flash`를 금지한다.
+2. 프린터를 분리하고 UART 포트 독점을 확인한다. 케이블을 바꾸면 전원이 다시 들어와 앱이 실행될 수 있으므로 분리를 유지한다. [esptool 4.14.0](https://docs.espressif.com/projects/esptool/en/release-v4/esp32/esptool/advanced-options.html)에서 새로 접속할 때는 115200bps와 `--before default_reset`으로 [자동 진입](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html)한다. DTR과 RTS가 각각 GPIO0과 EN을 제어한다. `--before no_reset`은 이미 동기화한 연결을 유지할 때만 쓴다. 실패하면 멈추고 포트·점유·전원·부트 로그를 확인한 뒤 수동 진입을 검토한다.
+3. 직전 8MiB 전체 사본 두 개의 일치, 현재 앱과 부트로더·파티션 표, E1부터 누적된 시도 기록을 확인한다. 승인된 앱만 `0x110000–0x14bfff`에 기록한다. `--after no_reset_stub`으로 연결을 유지한 채 부팅 전에 전체를 다시 읽어 앱 섹터만 교체한 예상값과 바이트 단위로 대조한다. 포트를 닫은 뒤에는 앱이 정지해 있다고 가정하지 않는다.
+4. [이 장비의 속도 시험](T17.md#72mm-앱-기록과-재확인)에서 8MiB 전체 읽기를 두 번 검증한 속도는 12월 27일 연결에서 1200000baud, 직전 연결에서 460800baud다. 전체 읽기는 4KiB 단위를 우선한다. 장기 안정성은 미확인이고 연결을 바꾸면 다시 검증한다. 동기화·콘솔·앱 기록은 115200baud를 유지한다. 고속 쓰기는 검증하지 않았다. 불일치나 연결 유실 시 중단하고 프린터를 분리한 채 부팅 여부와 NVS를 재확인한다. 복구 승인 후 직전 사본의 해당 앱 섹터만 복원하고 다시 대조한다. 원래 앱·데이터와 시험 NVS(`0x210000–0x215fff`)를 덮어쓰거나 시도 기록을 지우지 않는다.
+5. [IDF Monitor](https://github.com/espressif/esp-idf/blob/v5.5.7/docs/en/api-guides/tools/idf-monitor.rst)는 기본 연결 시 리셋한다. 포트를 열기만 해도 부팅 로그가 관측됐다. 기존 연결을 유지하고 비어 있을 때만 `idf.py monitor --no-reset`으로 관찰한다. 앱 실행 중 작업 ID와 `ZD421 ready`를 대조한다. 이후 BOOT(GPIO0)를 놓았다 누르면 한 건을 요청하므로 자동으로 누르지 않는다.
+6. 승인된 요청은 `chalkcut_e2p`에 시도를 먼저 저장한다. 전송 전후 여유 힙과 부팅 이후 최소 여유 힙을 기록한다. [`~HS` 응답](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hs.html)은 한 번의 IN에 세 줄의 경계가 모두 있으면 `framed=1`이다. 본문은 남기지 않는다.
+7. 분리, 3초 USB 대기 초과, 기록 공백, 수량·내용 불일치가 있으면 중단한다. 재전송하지 않고 실물과 기록을 대조한다. 다음 후보는 별도 확인 후에만 진행한다. USB 결과나 응답으로 출력 완료나 작업 만료를 판정하지 않는다.
+
+## E3N 격리 시험 토큰
+
+[스테이션 인증](../../docs/nfc-checkin-plan.md#스테이션-인증)에 쓸 [저장 모듈](main/station_token.h)만 기본·응답 앱과 함께 컴파일한다. 부팅·출력 경로에서는 호출하지 않는다. 공통 앱에 기본값을 넣지 않는다.
+
+- 호출자가 시험 NVS를 초기화하고 읽기와 변경을 한 번에 하나씩 요청한다. 별도로 생성한 무작위 32바이트를 소문자 16진 ASCII 64자로 표현한다. 작업 ID와 구분하고 접두어나 끝의 널 문자 없이 `cc_station/bearer`에 그대로 저장한다. 서버가 해시할 대상도 같은 64바이트다.
+- [ESP-IDF NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)에서 매번 새로 읽는다. 읽기 성공 시 65바이트 버퍼 끝에 널 문자를 붙인다. 키가 없거나 길이·문자·저장소 오류가 있으면 버퍼를 비우고 오류를 반환한다. 형식이 맞는 다른 토큰을 판별하려면 서버 검증이 필요하다.
+- 쓰기·교체·키 삭제는 커밋까지 성공해야 한다. 없는 키를 지우면 미등록 오류를 반환한다. 실패 시 저장 상태를 단정하거나 이전 자격을 재사용하지 않는다. 삭제는 물리적 소거 또는 서버 폐기를 보장하지 않는다.
+
+아래 [호스트 시험](test/token/host.c)은 합성 입력만 쓴다. 장비와 연결하지 않는다.
+
+```sh
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/token main/station_token.c test/token/host.c -o "$out/token"
+"$out/token"
+```
+
+## E3M 작업별 시도 기록
+
+격리 시험에서 실행 중에 받은 작업에는 [station_attempt_claim](main/station_attempt.h)을 쓴다. 기존 고정 작업 앱은 이 함수를 호출하지 않는다. E3에서 다음 순서로 연결한다.
+
+1. 기존 NVS를 지우지 않고 초기화한다. 프린터 보류와 작업 수신 권한을 먼저 확인한다. C08이면 다음 작업도 보내지 않는다.
+2. 첫 인쇄 데이터 전송 직전에 작업 ID와 원문 바이트 수를 넘긴다. 소문자 UUIDv7 36바이트만 받는다. 끝의 널 문자는 길이에 포함하지 않는다.
+3. 저장과 커밋이 모두 끝나 `ESP_OK`를 받은 호출만 한 번 전송할 수 있다. 중복·동시 호출이나 저장 오류가 있으면 전송하지 않는다. 자동 재시도하지 않는다. 기록 자체는 실제 전송이나 출력 완료의 증거가 아니다.
+
+`cc_jobs`는 이 함수만 쓴다. 0부터 시작하는 십진수 키에 ID 전체를 문자열로 저장한다. 작업 ID를 다음 빈 키에 쓴 뒤 별도 키 `count`에 누적 건수를 쓰고 커밋한다. 두 쓰기가 한꺼번에 반영된다고 가정하지 않는다. 다시 열면 실제 키 수와 누적 건수를 먼저 대조하고 각 기록의 형식을 확인한다. 일부만 저장됐거나 손상된 마지막 키가 읽는 도중 삭제돼 건수가 맞지 않으면 새 작업도 거부한다. 모든 키가 사라진 경우에는 최초 사용과 구별할 수 없다. 작업이 늘면 조회 시간도 늘어난다. 고정 시험의 시도 기록과 시험 토큰은 읽거나 변경하지 않는다. 같은 24 KiB 파티션이 가득 차면 토큰 교체에도 영향을 줄 수 있다. 기록을 지우거나 덮어쓰지 말고 시험을 중단한다.
+
+[저장소 대역 시험](test/attempt/host.c)은 아래 전송 시험과 함께 실행한다. 실물 검증 범위는 [T17 기록](T17.md#e3m-작업별-시도-기록)을 따른다.
+
+## E3F 작업별 단일 전송
+
+[station_dispatch](main/station_dispatch.h)는 인증과 검증이 끝난 합성 작업 한 건을 받는다. 호출자가 작업을 직렬로 처리하고 해당 작업의 전송 허용 여부를 매번 확인한다. 렌더링할 때 사용한 ID와 결과 바이트를 함께 보관하고 호출이 끝날 때까지 바꾸지 않는다. 함수는 인쇄 명령 안의 ID를 다시 해석하지 않는다.
+
+1. 프린터가 보류 중이거나 전송 함수와 인쇄 데이터가 준비되지 않았거나 작업 ID와 데이터의 ID가 일치하지 않으면 기록 전에 멈춘다. ID 형식 오류도 `DISPATCH_BLOCKED`로 반환한다. 이번 호출을 막았다는 의미다.
+2. 시도 기록을 커밋하면 기록한 ID와 데이터를 동기 전송 함수에 한 번 넘긴다. 전송 함수는 재시도하거나 인자를 보관하지 않는다. 전송 시작 전에 거부했음을 입증할 때만 `DISPATCH_NOT_SENT`를 반환한다. 이때도 시도 기록은 남는다.
+3. 중복, 저장 오류, 부분 전송, 응답 유실과 전송 수락은 모두 `DISPATCH_UNKNOWN`으로 남긴다. 출력 완료를 판정하거나 보류를 해제하지 않는다. 기존 시험 앱에는 연결하지 않았다.
+
+이 디렉터리에서 합성 라벨 두 개를 오프라인으로 만들고 저장소와 전송을 대역으로 시험한다. [실물 대조](T17.md#e3f-작업별-단일-전송)는 별도로 진행한다.
+
+```sh
+out=$(mktemp -d)
+node label.mjs 72 "$out/label.h" chalkcut_e2v
+node label.mjs 76 "$out/second.h" chalkcut_e2v
+cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/attempt -I"$out" main/station_attempt.c main/station_dispatch.c test/attempt/host.c -o "$out/dispatch"
+"$out/dispatch"
+```
+
+## E3C 격리 서버에 한 번 요청하기
+
+[전송 함수](main/station_client.h)는 부팅이나 출력 경로에서 호출하지 않는다. 통합하는 쪽에서 NVS와 네트워크를 준비하고 신뢰할 수 있는 시각을 동기화한 뒤, 설치 시 신뢰한 DNS 이름·포트·루트 CA 인증서(널로 끝나는 PEM)를 지정한다. 작업 데이터로 서버를 선택하지 않는다. 인증서 유효기간 검사가 꺼진 기존 설정은 빌드가 실패하므로 새 SDK 설정을 쓴다.
+
+- [ESP-TLS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/protocols/esp_tls.html)가 CA와 호스트 이름을 검증한다. 요청마다 NVS에서 토큰을 읽어 Authorization 헤더에만 넣고 빈 POST를 한 번 보낸다. 리디렉션과 재시도는 없다.
+- `station_claim`은 `/trial/claim`의 빈 204를 작업 없음으로 구분한다. 200은 길이가 명시되거나 청크가 끝난 본문 1~512바이트를 길이와 함께 돌려준다. 문자열 종단은 보장하지 않는다. 후속 단계에서 JSON의 `jobId`, `markerBits`, `dictionaryVersion`을 검증한 뒤에만 사용한다.
+- `station_report`는 소문자 표준 UUIDv7 36바이트만 `/trial/attempt/` 뒤에 붙인다. 빈 204만 시도 기록을 확인한 것으로 본다. 인쇄 완료와는 별개다.
+- 응답 전체는 헤더와 청크 구분자를 포함해 2,048바이트로 제한한다. 연결 시작 후 5초부터는 응답을 인정하지 않는다. 입출력 제한도 5초지만 동기 DNS 조회나 진행 중인 SDK 호출 때문에 함수 반환은 더 늦어질 수 있다. 출력 판정 시간과는 별개다. 연결 실패·응답 잘림·거부·저장 오류 등은 모두 `TRIAL_UNKNOWN`이다. 미전송을 확정하거나 보류를 해제하지 않는다.
+
+[호스트 시험](test/client/host.c)은 ESP-IDF v5.5.7의 HTTP 해석기와 실제 전송 함수를 사용한다. TLS·시계·토큰 읽기만 대역으로 바꾼다. 사용하지 않는 함수도 링크하도록 검사 빌드에서만 두 기호를 지정한다.
+
+```sh
+out=$(mktemp -d)
+p="$IDF_PATH/components/http_parser"
+cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/client -Itest/token -I"$p" main/station_client.c test/client/host.c "$p/http_parser.c" -o "$out/client"
+"$out/client"
+dir="$out/76"
+idf.py -B "$dir" -D SDKCONFIG="$dir/sdkconfig" -D TRIAL_MM=76 -D JOB_RESPONSE=ON -D 'CMAKE_EXE_LINKER_FLAGS=-Wl,-u,station_claim,-u,station_report' build
+python test/layout.py --response 76 "$dir"
+xtensa-esp32s3-elf-nm "$dir/chalkcut_e2v.elf" | grep -E ' T (station_claim|station_report|esp_tls_conn_new_sync|esp_tls_conn_write|http_parser_execute|station_token_read)$'
+```
+
+## E3O 출력 후 상태 판정
+
+[판정 모듈](main/station_observation.h)은 [격리 시험 기준](../../docs/nfc-checkin-plan.md#격리-시험의-결과-대기와-정상-출력-후보)을 해석이 끝난 이벤트에 적용한다. 기존 시험 앱과 연결하지 않았다. 통합할 때 호출자가 다음 조건을 지킨다.
+
+1. 인쇄 데이터 전송을 시작할 때 소문자 UUIDv7 36바이트와 단조 시각으로 한 번만 초기화한다. 한 작업의 이벤트를 마이크로초 단위로 순서대로 전달하고 쓰지 않는 필드는 0으로 둔다. 응답이 없어도 시작 후 10초에 `OBS_TICK`을 전달한다. 10초가 되는 순간부터는 결과 불명이다.
+2. 작업 ID가 일치하면 `OBS_QUERY_HS`를 반환한다. 상태만 새로 조회하고 전송을 확인한 시각을 `OBS_HS_SENT`로 전달한다. 상태 응답의 `query_us`에는 해당 전송 시각을 넣는다. 초기 조회는 0으로 구분한다. ID 응답 전에 받은 최초의 초기 상태는 오류가 없으면 정상이든 잔여 작업이든 근거로 쓰지 않고 무시한 뒤 ID 응답을 계속 기다린다. 초기 상태의 오류, 두 번째 초기 상태, ID 응답 뒤에 도착한 초기 상태는 결과 불명이다.
+3. 조회 시각은 호출자가 입증해야 한다. 응답 도착 순서만으로 최근 조회 시각을 붙이지 않는다. 응답이 조회 전부터 들어왔거나 어느 조회의 응답인지 알 수 없으면 `OBS_MALFORMED`로 전달한다. 오류 없이 작업이 남았으면 같은 기한 안에서 상태만 다시 조회한다. 오류와 잔여 작업이 모두 없을 때만 `OBS_HS_CLEAN`을 쓴다.
+4. `OBS_CANDIDATE`는 한 번만 기록한다. `OBS_UNKNOWN`과 후보 모두 관찰을 끝낸다. 어느 쪽도 인쇄 재전송, 보류 해제, 자동 완료나 영상 귀속을 허용하지 않는다. [실물 대조](T17.md#e3o-출력-후-상태-판정)는 별도다.
+
+이 디렉터리에서 기존 합성 견본 두 개로 [호스트 시험](test/observation/host.c)을 실행한다. 마지막 명령은 ESP-IDF 환경에서 독립적으로 컴파일한다.
+
+```sh
+out=$(mktemp -d)
+node label.mjs 72 "$out/label.h" chalkcut_e2v
+node label.mjs 76 "$out/second.h" chalkcut_e2v
+cc -std=c11 -Wall -Wextra -Werror -Imain -I"$out" main/station_observation.c test/observation/host.c -o "$out/observation"
+"$out/observation"
+xtensa-esp32s3-elf-gcc -std=c11 -Wall -Wextra -Werror -Imain -c main/station_observation.c -o "$out/station_observation.o"
+```
+
+## E3G 76mm 합성 마커
+
+[마커 함수](main/station_raster.h)는 호출자가 사전 버전과 무늬의 조합을 확인한 뒤에만 쓴다. [76mm 합성 시험](../../docs/demo-handoff.md#마커-비교-시험)의 ChalkTag 6×6을 위에서 아래로, 각 행은 왼쪽부터 ASCII 36바이트로 넘긴다. `1`은 검정, `0`은 흰색이다. 바깥 한 칸은 검은 테두리다. 한 칸이 76도트이므로 (96, 84)에서 시작하는 608×608도트 안에 흰 여백을 넣지 않는다. 호출자가 라벨을 조립할 때 그래픽 바깥의 여백을 유지한다.
+
+발급 원장의 [`marker_bits`](../../packages/db/README.md#0010-격리-원장의-무늬-재사용-제한)는 칸을 읽는 순서가 같지만 검은 칸을 0, 흰 칸을 1로 쓴다. [인수 응답](../../apps/api/README.md#e3s--격리-출력-작업-인수)의 `markerBits`는 원장의 값을 그대로 전달한다. 이 함수는 반대로 `1`을 검정으로 그린다. 원장의 값을 이 함수에 넘기는 통합 경계에서 36자의 0과 1을 한 번만 서로 바꾼다. 함수와 원장은 각자의 규약을 유지하며 저장된 값은 변환하지 않는다. 원장의 6×6 무늬도 0과 1로 된 36자여서 함수는 변환의 누락이나 중복을 검출하지 못하고, 테두리 안쪽의 흑백이 모두 뒤바뀐 마커를 정상 길이로 돌려준다. 변환 코드는 아직 없으며 통합 작업에서 추가한다.
+
+`station_raster`는 성공하면 호출자 버퍼에 `^FO`부터 `^FS`까지 마커 한 개만 쓰고 `STATION_RASTER_SIZE`(1,847바이트)를 반환한다. 널 문자를 붙이지 않는다. 입력과 출력이 겹쳐도 된다. 널 포인터, 잘못된 길이·문자 또는 용량 부족이면 0을 반환하고 버퍼를 바꾸지 않는다. 실패하면 이전 내용도 사용하지 않는다. 사전 선택, 라벨 조립과 전송은 포함하지 않으며 앱에 연결하지 않았다.
+
+이 디렉터리에서 [호스트 시험](test/raster/raster.test.mjs)을 실행한다. [체크인 서버의 기존 견본](../../apps/checkin/server/src/render-trial-label-zpl.ts)은 오프라인 대조에만 쓴다.
+
+```sh
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -Imain main/station_raster.c test/raster/host.c -o "$out/raster"
+RASTER_HOST="$out/raster" node --test test/raster/raster.test.mjs
+```
+
+## E3J 인수 응답 검증
+
+[검증 함수](main/station_job.h)에 같은 요청의 결과와 본문, 호출자가 별도로 준비한 신뢰 목록을 전달한다. 결과 저장 공간은 입력과 겹치지 않게 준비한다. 성공한 경우에만 작업 ID, 무늬와 사전 버전을 복사한 결과를 쓴다. 실패하면 결과를 비우며 재요청이나 프린터 보류 해제를 허용하지 않는다.
+
+- `TRIAL_BODY`의 명시된 길이 안에서 [격리 서버](../../apps/api/nfc-checkin/station-job-claim.ts)의 세 문자열을 순서와 관계없이 한 번씩만 읽는다. JSON 공백 외에 추가 데이터나 이스케이프를 허용하지 않는다. 작업 ID는 소문자 UUIDv7, 사전 버전은 영문·숫자·점·밑줄·하이픈으로 구성된 빈 문자열이 아닌 값이어야 한다.
+- 무늬는 정사각형을 이루는 0과 1이고 사전 버전과 함께 목록의 한 항목과 일치해야 한다. 76mm 합성 견본은 테두리를 제외한 6×6을 행 순서로 읽고 검정은 1로 표시한다. 비트를 변환하지 않는다. [원장 설명](../../packages/db/README.md)은 검정을 0으로 표기하므로 통합 전에 합성 입력과 렌더러의 기준을 대조한다. 시험 문자열로 사전을 선택하지 않는다.
+
+이 디렉터리에서 [호스트 시험](test/job/host.c)을 실행한다. 기존 앱과 빌드 목록에는 연결하지 않았다.
+
+```sh
+out=$(mktemp -d)
+node label.mjs 76 "$out/label.h" chalkcut_e2v
+cc -std=c11 -Wall -Wextra -Werror -Imain -I"$out" main/station_job.c test/job/host.c -o "$out/job"
+"$out/job"
+```

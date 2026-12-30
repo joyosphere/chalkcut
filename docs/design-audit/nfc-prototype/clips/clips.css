@@ -1,0 +1,53 @@
+@font-face { font-family:Bodoni; src:url(/apps/web/public/checkin/fonts/bodoni-moda.ttf); font-weight:400 900 }
+@font-face { font-family:Syne; src:url(/apps/web/public/checkin/fonts/syne.ttf); font-weight:400 800 }
+@font-face { font-family:Martian; src:url(/apps/web/public/checkin/fonts/martianmono.ttf); font-weight:400 800 }
+* { box-sizing:border-box } [hidden] { display:none!important } [inert] { visibility:hidden }
+body { margin:0; background:#0a0b09; color:#fafbf7; font:16px/1.4 Syne,sans-serif; overflow-wrap:anywhere; height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left) }
+body > :not(details) { grid-area:2/1; min-width:0; min-height:0 } main { display:flex; flex-direction:column; container-type:size }
+button, summary { min-height:44px; min-width:44px; background:none; border:0; color:inherit; padding:0; font:600 14px Syne,sans-serif; cursor:pointer }
+:focus { outline:none } :focus-visible { text-decoration:underline 3px; text-underline-offset:4px; color:#d4ff27 }
+details { z-index:2; background:#31332c; position:relative } summary { padding:12px 5.8%; font:13px system-ui }
+nav { position:absolute; inset:100% 0 auto; background:#31332c; padding:0 5%; max-height:72dvh; overflow:auto } nav button { padding:0 8px }
+header, footer, h2 { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; padding:4px 5.8%; gap:4px }
+main header { min-height:52px } #feed { flex:1; overflow:auto } h1 { font:550 clamp(35px,10.8vw,64px)/.98 Bodoni,serif; letter-spacing:-.028em; margin:8vw 5.8% 7vw }
+body.review:has(article) { grid-template-rows:1fr; place-items:center; background:#242523 }
+.review:has(article) details { display:none }
+.review main:has(article) { grid-area:1/1; width:min(100%,390px,calc(100dvh * 390 / 844)); aspect-ratio:390/844; background:#0a0b09 }
+main:has(article) header { min-height:13.333cqw; padding:0 5.8% }
+main:has(article) img { width:30.16% }
+#feed:has(article) { display:flex; flex-direction:column }
+#feed:has(article) h1 { margin:7cqw 5.8% 6cqw; font-size:10.8cqw }
+article { position:relative; isolation:isolate; display:flex; flex-direction:column; justify-content:center; flex:1 0 auto; min-height:150cqw; padding-block:62cqw; overflow:clip }
+article svg { position:absolute; inset:0; width:100%; height:100%; z-index:-1; pointer-events:none }
+article b { width:fit-content; padding:3.077cqw 6%; rotate:-3deg; background:#e4dfc9; color:#141416; font:700 max(1.2rem,6.667cqw)/1.16 Syne,sans-serif }
+#feed article p { font-size:max(1rem,4.103cqw); margin:8cqw 5.8% 0; background:#0a0b09 }
+.review #feed:has(article), .review article { overflow:visible }
+.review article b { font-size:6.667cqw }
+.review #feed article p { font-size:4.103cqw }
+#feed p { margin:10vw 5.8%; background:#0a0b09dc; color:#c7cabb } h2 { margin:0; min-height:44px; font:600 14px Syne,sans-serif; border-top:1px solid #343531 }
+#feed section div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px }
+#feed div button { position:relative; aspect-ratio:4/3; width:100%; overflow:clip } #feed div button:first-child { grid-column:1/-1 } #feed div button:nth-child(2) { grid-row:span 2; aspect-ratio:2/3 }
+#feed img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover } #feed button:nth-child(even) img { scale:1.5; object-position:74% 70% }
+#feed button:focus-visible img, :disabled img { opacity:.5 } samp { font:500 11px Martian,monospace }
+#feed samp { position:absolute; bottom:8px; right:8px; background:#0c0d0bce; padding:4px 7px; border-radius:4px }
+[aria-pressed]::after { content:"○"; position:absolute; top:8px; right:8px; background:#0c0d0bcc; border-radius:50%; width:24px; line-height:24px }
+[aria-pressed=true] { outline:2px solid #d4ff27; outline-offset:-2px } [aria-pressed=true]::after { content:"✓"; background:#d4ff27; color:#0a0b09 }
+#download { font:550 clamp(26px,8.5vw,48px)/1 Bodoni,serif } #download:disabled { opacity:.5 }
+#download::after, #play { display:inline-grid; place-items:center; background:#d4ff27; color:#0a0b09; border-radius:57% 43% 47% 53%/51% 59% 41% 49%; width:54px; height:46px }
+#download::after { content:"↓"; margin-left:6px; font:24px system-ui }
+#player { display:grid; place-items:center; grid-template:minmax(0,1fr)/minmax(0,1fr); background:black; container-type:size; overflow:auto }
+#film { position:relative; width:min(100%,62.42cqh); max-height:100%; aspect-ratio:412/660 } video { width:100%; height:100%; display:block; object-fit:contain }
+#film header, #film footer { position:absolute; inset:0 0 auto; padding:8px 4%; background:linear-gradient(#070807ed,transparent); font-size:14px }
+#film footer { inset:auto 0 0; background:linear-gradient(transparent,#070807ed); justify-content:start; gap:10px }
+input:focus-visible { filter:drop-shadow(0 0 4px #d4ff27) } #close { font:28px system-ui } input { position:absolute; right:2px; top:25%; height:50%; width:44px; writing-mode:vertical-lr; direction:rtl; accent-color:#d4ff27 }
+#save, #share { overflow:auto; padding:12vh 6% 0; font:550 clamp(28px,8vw,42px)/1.12 Bodoni,serif }
+#save button, #share button, #feed p button { display:block; margin:14px auto; width:100% }
+#prepare, #cancel, #feed p button { background:#d4ff27; color:#0a0b09; border-radius:28px; min-height:56px; font-size:16px }
+#share { background:#31332c; font-family:system-ui } #payload { font:14px Martian,monospace }
+@media (width < 280px) { main header img { width:52% } #count, #film header { font-size:11px } #download { font-size:16px } #download::after { display:none } }
+@container (height > 360px) { #feed { scroll-padding-top:56px } h2 { position:sticky; top:0; z-index:1; background:#0a0b09 } }
+
+/* Leave room below the dots when Preparing wraps at high zoom. */
+#feed div button:disabled { min-height:100px }
+.pending-dots { position:absolute; inset:0; display:flex; justify-content:center; align-items:center; gap:5px }
+.pending-dots i { width:8px; height:8px; border-radius:50%; background:#d4ff27 }

@@ -1,0 +1,1131 @@
+{
+  "id": "cad48106-b84a-4202-9add-073053325d10",
+  "prevId": "cf6f8b72-4676-4296-87fc-a5d60f64a2ae",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.auth_identities": {
+      "name": "auth_identities",
+      "schema": "",
+      "columns": {
+        "issuer": {
+          "name": "issuer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "auth_identities_user_id_users_id_fk": {
+          "name": "auth_identities_user_id_users_id_fk",
+          "tableFrom": "auth_identities",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "auth_identities_issuer_subject_unique": {
+          "name": "auth_identities_issuer_subject_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "issuer",
+            "subject"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.sticker_claims": {
+      "name": "sticker_claims",
+      "schema": "",
+      "columns": {
+        "gym_id": {
+          "name": "gym_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "registered_on": {
+          "name": "registered_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "registered_at": {
+          "name": "registered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "now()"
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner": {
+          "name": "owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_user_id": {
+          "name": "owner_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "sticker_claims_gym_id_gyms_id_fk": {
+          "name": "sticker_claims_gym_id_gyms_id_fk",
+          "tableFrom": "sticker_claims",
+          "tableTo": "gyms",
+          "columnsFrom": [
+            "gym_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sticker_claims_owner_user_id_users_id_fk": {
+          "name": "sticker_claims_owner_user_id_users_id_fk",
+          "tableFrom": "sticker_claims",
+          "tableTo": "users",
+          "columnsFrom": [
+            "owner_user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sticker_claims_gym_id_registered_on_code_unique": {
+          "name": "sticker_claims_gym_id_registered_on_code_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "gym_id",
+            "registered_on",
+            "code"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.clip_objects": {
+      "name": "clip_objects",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "clip_id": {
+          "name": "clip_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "part": {
+          "name": "part",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "stored_at": {
+          "name": "stored_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "clip_objects_clip_id_clips_id_fk": {
+          "name": "clip_objects_clip_id_clips_id_fk",
+          "tableFrom": "clip_objects",
+          "tableTo": "clips",
+          "columnsFrom": [
+            "clip_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "clip_objects_clip_id_part_unique": {
+          "name": "clip_objects_clip_id_part_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "clip_id",
+            "part"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "clip_objects_key_check": {
+          "name": "clip_objects_key_check",
+          "value": "\"clip_objects\".\"key\" ~ '\\S'"
+        },
+        "clip_objects_part_check": {
+          "name": "clip_objects_part_check",
+          "value": "\"clip_objects\".\"part\" IN ('thumbnail', 'original')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.clips": {
+      "name": "clips",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "gym_id": {
+          "name": "gym_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sticker_code": {
+          "name": "sticker_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "captured_at": {
+          "name": "captured_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "blocked_reason": {
+          "name": "blocked_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "clips_user_id_captured_at_index": {
+          "name": "clips_user_id_captured_at_index",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "captured_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "clips_user_id_users_id_fk": {
+          "name": "clips_user_id_users_id_fk",
+          "tableFrom": "clips",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "clips_gym_id_gyms_id_fk": {
+          "name": "clips_gym_id_gyms_id_fk",
+          "tableFrom": "clips",
+          "tableTo": "gyms",
+          "columnsFrom": [
+            "gym_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "clips_id_check": {
+          "name": "clips_id_check",
+          "value": "\"clips\".\"id\" ~ '\\S'"
+        },
+        "clips_blocked_reason_check": {
+          "name": "clips_blocked_reason_check",
+          "value": "\"clips\".\"blocked_reason\"\n    IN ('invalid_evidence', 'key_conflict', 'unattributed', 'evidence_mismatch')"
+        },
+        "clips_attributed_check": {
+          "name": "clips_attributed_check",
+          "value": "\"clips\".\"blocked_reason\" IS NOT NULL OR (\"clips\".\"user_id\" IS NOT NULL\n    AND \"clips\".\"gym_id\" IS NOT NULL AND \"clips\".\"sticker_code\" IS NOT NULL AND \"clips\".\"captured_at\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.device_session_links": {
+      "name": "device_session_links",
+      "schema": "",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "device_session_id": {
+          "name": "device_session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "device_session_links_session_fk": {
+          "name": "device_session_links_session_fk",
+          "tableFrom": "device_session_links",
+          "tableTo": "sessions",
+          "columnsFrom": [
+            "token_hash",
+            "user_id"
+          ],
+          "columnsTo": [
+            "token_hash",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "device_session_links_device_fk": {
+          "name": "device_session_links_device_fk",
+          "tableFrom": "device_session_links",
+          "tableTo": "device_sessions",
+          "columnsFrom": [
+            "device_session_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "id",
+            "user_id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.device_sessions": {
+      "name": "device_sessions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credential_hash": {
+          "name": "credential_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authenticated_at": {
+          "name": "authenticated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_used_at": {
+          "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_credential_hash": {
+          "name": "pending_credential_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pending_token_hash": {
+          "name": "pending_token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rotation_nonce": {
+          "name": "rotation_nonce",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "device_sessions_pending_credential_unique": {
+          "name": "device_sessions_pending_credential_unique",
+          "columns": [
+            {
+              "expression": "pending_credential_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"device_sessions\".\"pending_credential_hash\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "device_sessions_pending_token_unique": {
+          "name": "device_sessions_pending_token_unique",
+          "columns": [
+            {
+              "expression": "pending_token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"device_sessions\".\"pending_token_hash\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "device_sessions_user_id_users_id_fk": {
+          "name": "device_sessions_user_id_users_id_fk",
+          "tableFrom": "device_sessions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "device_sessions_credential_hash_unique": {
+          "name": "device_sessions_credential_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "credential_hash"
+          ]
+        },
+        "device_sessions_id_user_id_unique": {
+          "name": "device_sessions_id_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "device_sessions_rotation_check": {
+          "name": "device_sessions_rotation_check",
+          "value": "\n    ROW(\"device_sessions\".\"pending_credential_hash\", \"device_sessions\".\"pending_token_hash\", \"device_sessions\".\"rotation_nonce\") IS NULL OR (\n      ROW(\"device_sessions\".\"pending_credential_hash\", \"device_sessions\".\"pending_token_hash\", \"device_sessions\".\"rotation_nonce\") IS NOT NULL\n      AND \"device_sessions\".\"pending_credential_hash\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'\n      AND \"device_sessions\".\"pending_token_hash\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'\n      AND \"device_sessions\".\"rotation_nonce\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'\n      AND \"device_sessions\".\"pending_credential_hash\" <> \"device_sessions\".\"credential_hash\"\n      AND \"device_sessions\".\"pending_token_hash\" <> \"device_sessions\".\"credential_hash\"\n      AND \"device_sessions\".\"pending_token_hash\" <> \"device_sessions\".\"pending_credential_hash\")"
+        },
+        "device_sessions_uuidv7_check": {
+          "name": "device_sessions_uuidv7_check",
+          "value": "uuid_extract_version(\"device_sessions\".\"id\") IS NOT DISTINCT FROM 7"
+        },
+        "device_sessions_credential_check": {
+          "name": "device_sessions_credential_check",
+          "value": "\"device_sessions\".\"credential_hash\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'"
+        },
+        "device_sessions_activity_check": {
+          "name": "device_sessions_activity_check",
+          "value": "isfinite(\"device_sessions\".\"authenticated_at\") AND isfinite(\"device_sessions\".\"last_used_at\")\n    AND \"device_sessions\".\"last_used_at\" >= \"device_sessions\".\"authenticated_at\""
+        },
+        "device_sessions_revocation_check": {
+          "name": "device_sessions_revocation_check",
+          "value": "\"device_sessions\".\"revoked_at\" IS NULL OR\n    (isfinite(\"device_sessions\".\"revoked_at\") AND \"device_sessions\".\"revoked_at\" >= \"device_sessions\".\"last_used_at\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.gyms": {
+      "name": "gyms",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "gyms_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "slug": {
+          "name": "slug",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "gyms_slug_unique": {
+          "name": "gyms_slug_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "slug"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.issued_sticker_labels": {
+      "name": "issued_sticker_labels",
+      "schema": "",
+      "columns": {
+        "request_id": {
+          "name": "request_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "gym_id": {
+          "name": "gym_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issued_at": {
+          "name": "issued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issued_on": {
+          "name": "issued_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "as": "(\"issued_at\" AT TIME ZONE 'Asia/Seoul')::date",
+            "type": "stored"
+          }
+        },
+        "marker_id": {
+          "name": "marker_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "qr_code": {
+          "name": "qr_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "issued_sticker_labels_gym_id_gyms_id_fk": {
+          "name": "issued_sticker_labels_gym_id_gyms_id_fk",
+          "tableFrom": "issued_sticker_labels",
+          "tableTo": "gyms",
+          "columnsFrom": [
+            "gym_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "issued_sticker_labels_qr_code_unique": {
+          "name": "issued_sticker_labels_qr_code_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "qr_code"
+          ]
+        },
+        "issued_sticker_labels_gym_id_issued_on_marker_id_unique": {
+          "name": "issued_sticker_labels_gym_id_issued_on_marker_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "gym_id",
+            "issued_on",
+            "marker_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "issued_sticker_labels_time_check": {
+          "name": "issued_sticker_labels_time_check",
+          "value": "isfinite(\"issued_sticker_labels\".\"issued_at\")"
+        },
+        "issued_sticker_labels_marker_check": {
+          "name": "issued_sticker_labels_marker_check",
+          "value": "\"issued_sticker_labels\".\"marker_id\" BETWEEN 0 AND 49"
+        },
+        "issued_sticker_labels_qr_check": {
+          "name": "issued_sticker_labels_qr_check",
+          "value": "\"issued_sticker_labels\".\"qr_code\" COLLATE \"C\" ~ '^[0-9a-f]{32}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.login_attempts": {
+      "name": "login_attempts",
+      "schema": "",
+      "columns": {
+        "cookie_hash": {
+          "name": "cookie_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nonce": {
+          "name": "nonce",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "verifier": {
+          "name": "verifier",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "destination": {
+          "name": "destination",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "login_attempts_cookie_hash_check": {
+          "name": "login_attempts_cookie_hash_check",
+          "value": "\"login_attempts\".\"cookie_hash\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'"
+        },
+        "login_attempts_state_check": {
+          "name": "login_attempts_state_check",
+          "value": "\"login_attempts\".\"state\" ~ '\\S'"
+        },
+        "login_attempts_nonce_check": {
+          "name": "login_attempts_nonce_check",
+          "value": "\"login_attempts\".\"nonce\" ~ '\\S'"
+        },
+        "login_attempts_verifier_check": {
+          "name": "login_attempts_verifier_check",
+          "value": "\"login_attempts\".\"verifier\" ~ '\\S'"
+        },
+        "login_attempts_destination_check": {
+          "name": "login_attempts_destination_check",
+          "value": "\"login_attempts\".\"destination\" COLLATE \"C\" IN ('checkin', 'clips')"
+        },
+        "login_attempts_expiry_check": {
+          "name": "login_attempts_expiry_check",
+          "value": "isfinite(\"login_attempts\".\"expires_at\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.print_jobs": {
+      "name": "print_jobs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "issuance_id": {
+          "name": "issuance_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "print_jobs_issuance_id_sticker_issuances_id_fk": {
+          "name": "print_jobs_issuance_id_sticker_issuances_id_fk",
+          "tableFrom": "print_jobs",
+          "tableTo": "sticker_issuances",
+          "columnsFrom": [
+            "issuance_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "print_jobs_issuance_id_unique": {
+          "name": "print_jobs_issuance_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "issuance_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "print_jobs_uuidv7_check": {
+          "name": "print_jobs_uuidv7_check",
+          "value": "uuid_extract_version(\"print_jobs\".\"id\") IS NOT DISTINCT FROM 7"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.sessions": {
+      "name": "sessions",
+      "schema": "",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "sessions_user_id_users_id_fk": {
+          "name": "sessions_user_id_users_id_fk",
+          "tableFrom": "sessions",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sessions_token_hash_unique": {
+          "name": "sessions_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        },
+        "sessions_token_hash_user_id_unique": {
+          "name": "sessions_token_hash_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash",
+            "user_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.sticker_issuances": {
+      "name": "sticker_issuances",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "tap_grant_id": {
+          "name": "tap_grant_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "gym_id": {
+          "name": "gym_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issued_at": {
+          "name": "issued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issued_on": {
+          "name": "issued_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true,
+          "generated": {
+            "as": "(\"issued_at\" AT TIME ZONE 'Asia/Seoul')::date",
+            "type": "stored"
+          }
+        },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "dictionary_version": {
+          "name": "dictionary_version",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "marker_bits": {
+          "name": "marker_bits",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "sticker_issuances_current": {
+          "name": "sticker_issuances_current",
+          "columns": [
+            {
+              "expression": "gym_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "issued_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"sticker_issuances\".\"ended_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sticker_issuances_tap_grant_id_tap_grants_id_fk": {
+          "name": "sticker_issuances_tap_grant_id_tap_grants_id_fk",
+          "tableFrom": "sticker_issuances",
+          "tableTo": "tap_grants",
+          "columnsFrom": [
+            "tap_grant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sticker_issuances_user_id_users_id_fk": {
+          "name": "sticker_issuances_user_id_users_id_fk",
+          "tableFrom": "sticker_issuances",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sticker_issuances_gym_id_gyms_id_fk": {
+          "name": "sticker_issuances_gym_id_gyms_id_fk",
+          "tableFrom": "sticker_issuances",
+          "tableTo": "gyms",
+          "columnsFrom": [
+            "gym_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sticker_issuances_tap_grant_id_unique": {
+          "name": "sticker_issuances_tap_grant_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "tap_grant_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sticker_issuances_uuidv7_check": {
+          "name": "sticker_issuances_uuidv7_check",
+          "value": "uuid_extract_version(\"sticker_issuances\".\"id\") IS NOT DISTINCT FROM 7"
+        },
+        "sticker_issuances_dictionary_check": {
+          "name": "sticker_issuances_dictionary_check",
+          "value": "\"sticker_issuances\".\"dictionary_version\" ~ '\\S'"
+        },
+        "sticker_issuances_grid_check": {
+          "name": "sticker_issuances_grid_check",
+          "value": "\"sticker_issuances\".\"marker_bits\" COLLATE \"C\" ~ '^[01]+$' AND\n    sqrt(length(\"sticker_issuances\".\"marker_bits\")) = floor(sqrt(length(\"sticker_issuances\".\"marker_bits\")))"
+        },
+        "sticker_issuances_time_check": {
+          "name": "sticker_issuances_time_check",
+          "value": "isfinite(\"sticker_issuances\".\"issued_at\") AND (\"sticker_issuances\".\"ended_at\" IS NULL OR\n    (isfinite(\"sticker_issuances\".\"ended_at\") AND \"sticker_issuances\".\"ended_at\" >= \"sticker_issuances\".\"issued_at\"))"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.tap_grants": {
+      "name": "tap_grants",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "tap_grants_token_hash_unique": {
+          "name": "tap_grants_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "token_hash"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "tap_grants_uuidv7_check": {
+          "name": "tap_grants_uuidv7_check",
+          "value": "uuid_extract_version(\"tap_grants\".\"id\") IS NOT DISTINCT FROM 7"
+        },
+        "tap_grants_digest_check": {
+          "name": "tap_grants_digest_check",
+          "value": "\"tap_grants\".\"token_hash\" COLLATE \"C\" ~ '^[0-9a-f]{64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.users": {
+      "name": "users",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

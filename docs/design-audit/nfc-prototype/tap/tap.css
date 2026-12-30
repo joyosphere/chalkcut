@@ -1,0 +1,40 @@
+@font-face { font-family:Bodoni; src:url(../../../../apps/web/public/checkin/fonts/bodoni-moda.ttf); font-weight:400 900 }
+@font-face { font-family:Space; src:url(../../../../apps/web/public/checkin/fonts/spacegrotesk.ttf); font-weight:400 700 }
+* { box-sizing:border-box }
+body { margin:0; background:#0a0b09; color:#fafbf7; font:500 1.0625rem/1.4 Space,sans-serif; overflow-wrap:anywhere }
+main:not([hidden]), section:not([hidden]) { display:flex; flex-direction:column; gap:clamp(16px,3svh,32px) }
+main { max-width:560px; margin:auto; min-height:100svh; padding:max(22px,env(safe-area-inset-top)) max(5.8%,env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(5.8%,env(safe-area-inset-left)) }
+header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:.875rem; font-weight:700 }
+header img { width:43%; max-width:180px }
+section { flex:1; justify-content:center; container-type:inline-size }
+h1, p { margin:0; text-wrap:balance }
+h1 { font:550 clamp(2.5rem,16cqw,5rem)/1 Bodoni,serif; letter-spacing:-.028em }
+p + p { margin-top:-8px; color:#c7cabb }
+.photo { position:relative; flex:auto; min-height:36cqw; max-height:110cqw; overflow:hidden; filter:grayscale(1) }
+#step-C01 .photo { background:url(../../../../apps/web/public/checkin/frames/rear/action-3.webp) center 42%/cover; border-radius:56% 44% 23% 77%/65% 27% 73% 35% }
+#step-C04 .photo { border-radius:55% 45% 52% 48%/43% 56% 44% 57% }
+.photo img { position:absolute; width:100%; height:100%; object-fit:cover }
+#notice { color:#d4ff27 }
+#notice:empty { display:none }
+button { cursor:pointer; border:0; min-height:44px; font:inherit; color:inherit; overflow-wrap:anywhere }
+main button { background:white; padding:16px 10px; color:#141416; font-weight:700; min-height:58px }
+#google::before { content:""; display:inline-block; background:url(../../../../apps/web/public/checkin/google.svg) center/contain no-repeat; width:22px; height:22px; vertical-align:middle; margin-right:10px }
+#clips { background:#d4ff27; font-size:1.25rem; min-height:66px }
+.drawing { background:url(../../nfc-chalk.webp) left center/200% auto no-repeat; width:min(78%,38svh); aspect-ratio:1; align-self:center }
+.station { position:relative; background:url("../hold.svg") center/contain no-repeat; margin-left:17% }
+.station svg { position:absolute; width:40%; left:-23%; top:18%; rotate:14deg }
+.station b { position:absolute; left:19%; bottom:12%; background:#d4ff27; color:#0a0b09; padding:1% 6%; rotate:-9deg; font-size:clamp(1rem,6vw,2rem); clip-path:polygon(1% 0,99% 0,100% 13%,98% 23%,100% 42%,99% 63%,100% 77%,99% 100%,0 100%,1% 68%,0 46%,2% 19%) }
+aside { display:grid; gap:8px; padding:18px max(18px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left)); background:#edeee9; color:#20251d; font:500 .9375rem/1.45 system-ui,sans-serif }
+#controls { display:grid; gap:8px }
+aside button, label { background:white; border:1px solid #babdb3; padding:10px; min-height:44px }
+#reset { background:transparent }
+label { display:flex; align-items:center; gap:8px; cursor:pointer }
+input { margin:0; width:20px; height:20px }
+:focus { outline:none }
+button:focus-visible, label:has(:focus-visible) { text-decoration:underline 3px; text-underline-offset:4px }
+button:active { filter:brightness(.86) }
+@media (min-width:850px) {
+  body { display:grid; grid-template-columns:1fr 300px; align-items:start }
+  main { width:100%; padding-inline:32px }
+  aside { grid-column:2; align-content:start; min-height:100svh; padding-top:max(22px,env(safe-area-inset-top)) }
+}

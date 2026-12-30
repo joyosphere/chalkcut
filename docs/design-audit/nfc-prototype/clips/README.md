@@ -1,0 +1,2 @@
+저장소 루트에서 `python3 -m http.server 8000 --bind 127.0.0.1`을 실행하고 `/docs/design-audit/nfc-prototype/clips/index.html#L01`을 연다. #L01–#L05로 바로 진입할 수 있다. L04에서 여러 장을 선택하고 Demo controls의 Partial failure를 켠 뒤 Download를 누르면 일부 준비 실패를 확인할 수 있다.
+`node --test docs/design-audit/nfc-prototype/clips/clips.test.mjs`로 검사한다. Chromium과 WebKit에서 320·390px, CSS 200% 확대, 모의 안전 영역, 키보드, 탐색과 공유 취소를 확인했다. 영상·인증·공유는 대역이므로 실기기 저장 결과가 아니다.

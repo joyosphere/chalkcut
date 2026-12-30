@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ChalkCut · 성수 체크인 복구 시안</title>
+<link rel="stylesheet" href="help.css">
+<script defer src="help.js"></script>
+<main lang="en" tabindex="-1">
+  <img src="../../../../apps/web/public/checkin/chalkcut-wordmark.svg" alt="ChalkCut">
+  <div id="screen"></div>
+</main>
+<template>
+  <section id="C05">
+    <h1>Already checked in.</h1>
+    <div class="photo"></div>
+    <button>View clips</button>
+  </section>
+  <section id="C06">
+    <h1>Tap again.</h1>
+    <p>This tap is no longer valid. Hold your unlocked phone near the station’s NFC mark.</p>
+    <figure aria-hidden="true"><b>NFC</b></figure>
+  </section>
+  <section id="C07">
+    <h1>Ask the front desk.</h1>
+    <p>Your sticker wasn’t sent to the printer. Wait for staff to tell you when to tap again.</p>
+    <figure aria-hidden="true"><b>!</b></figure>
+  </section>
+  <section id="C08">
+    <h1>Check the printer.</h1>
+    <p>Ask the front desk to check if your sticker printed. Don’t tap again yet.</p>
+    <figure aria-hidden="true"><b>?</b></figure>
+  </section>
+</template>
+<aside aria-label="시제품 조작">
+  <strong>시제품 · 태깅과 출력은 모의 동작입니다.</strong>
+  <nav aria-label="상황 다시 시작">
+    <a href="#C05">C05 중복</a><a href="#C06">C06 만료</a><a href="#C07">C07 미전송</a><a href="#C08">C08 불명</a>
+  </nav>
+  <output tabindex="-1"></output>
+  <label><input type="checkbox"> 영상 있음</label>
+  <div id="actions"></div>
+</aside>
+</html>

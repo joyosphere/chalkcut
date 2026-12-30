@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>성수 NFC · 영상함 대조와 홈·오류 배치</title>
+<link rel="stylesheet" href="nfc-visual-audit.css">
+<main>
+  <div class="intro" id="top">
+    <strong>ChalkCut / 성수 NFC</strong>
+    <h1>영상함에서 무엇을 유지할까?</h1>
+    <p>먼저 승인 시안과 현행 영상함을 비교하고, 이어서 새 홈과 오류 화면의 두 가지 배치를 살펴본다. 아직 어느 쪽도 채택하지 않았다.</p>
+    <nav aria-label="비교 항목"><a href="#empty">빈 화면</a><a href="#list">목록</a><a href="#select">선택</a><a href="#player">재생</a>
+      <a href="#home">로그인 전</a><a href="#member">회원 홈</a><a href="#invalid">주소 만료</a><a href="#unsent">미전송</a><a href="#unknown">결과 불명</a></nav>
+    <p><b>정적 비교판</b> · 시안과 현행 화면 모두 재구성했다. 영상 대신 합성 암벽을 쓰고 날짜·시간·선택 수를 양쪽에 맞췄다. 화면 안의 버튼은 작동하지 않는다. 좁은 창에서는 왼쪽 화면부터 한 장씩 보인다.</p>
+  </div>
+
+  <section id="empty">
+    <h2>L01 / 첫 영상이 뜨기 전</h2>
+    <p>시안은 빈 상태만 짧게 알린다. 현행은 홀드와 테이프로 시선을 끌고 스티커 부착법도 알려 준다. 어느 쪽도 첫 영상이 언제 뜨는지 설명하지 않는다. 조회 중이나 오류를 그린 화면은 아니다.</p>
+    <div class="pair">
+      <figure><figcaption>05 · 승인 시안 재구성</figcaption>
+        <div class="screen old" lang="en"><header></header><div class="title">Your clips</div><div class="plain">No clips yet.</div></div>
+      </figure>
+      <figure><figcaption>현행 · 착용 안내 추가</figcaption>
+        <div class="screen" lang="en"><header>Sign out</header><div class="title">Your clips</div>
+          <div class="wall"><div class="start"></div><div class="tape">No clips yet.</div><div class="hint">Wear your registered sticker on your back when you climb.</div></div>
+        </div>
+      </figure>
+    </div>
+    <small>시안 05-empty.jpg · 현행 library.tsx:196–207, library/empty-library.tsx 및 empty-library.css.ts. 현행 상단의 Sign out은 목록·선택에도 있다.</small>
+    <figure class="proposal"><figcaption>제안 · 초크로 그린 홀드를 쓴 예시 (부분)</figcaption>
+      <div class="wall" lang="en"><div class="start"></div><div class="tape">No clips yet.</div></div></figure>
+  </section>
+
+  <section id="list">
+    <h2>L02 / 준비 중인 카드를 알아볼 수 있나?</h2>
+    <p>두 번째 줄 오른쪽을 비교한다. 두 화면 모두 영상을 어둡게 한다. 시안은 영상을 흐리게 하고 점만 남긴다. 현행은 흐림 효과를 없애고 점 아래에 검은 배경의 Preparing 표시를 더한다. 상태를 읽기 쉽지만 표시가 영상 일부를 가린다.</p>
+    <div class="pair">
+      <figure><figcaption>06 · 승인 시안 재구성</figcaption>
+        <div class="screen old" lang="en"><header>Select</header><div class="title">Your clips</div>
+          <div class="date"><samp>11/26 THU</samp> – The Climb Seongsu <samp>06</samp></div>
+          <div class="feed"><div class="grid"><div><samp>0:12</samp></div><div><samp>0:08</samp></div><div class="pending">•••</div>
+            <div><samp>0:19</samp></div><div><samp>0:06</samp></div><div><samp>0:15</samp></div></div></div>
+        </div>
+      </figure>
+      <figure><figcaption>현행 · 점과 상태 문구</figcaption>
+        <div class="screen" lang="en"><header><span>Sign out</span>Select</header><div class="title">Your clips</div>
+          <div class="date"><span>11/26 THU</span> – The Climb Seongsu <samp>06</samp></div>
+          <div class="feed"><div class="grid"><div><samp>0:12</samp></div><div><samp>0:08</samp></div><div class="pending">•••<span>Preparing</span></div>
+            <div><samp>0:19</samp></div><div><samp>0:06</samp></div><div><samp>0:15</samp></div></div></div>
+        </div>
+      </figure>
+    </div>
+    <small>시안 06-library.jpg · 현행 library.tsx:18–31, library.css.ts:23–32. 현행은 시간·Preparing·미선택 표시에 같은 반투명 배경(t.glass)을 쓴다.</small>
+  </section>
+
+  <section id="select">
+    <h2>L04–L05 / 한 편을 고른 뒤</h2>
+    <p>시안은 아래에도 ×가 있어 가까이서 선택을 끝낼 수 있지만 위의 Done과 역할이 겹친다. 현행은 Done만 남기고 하단을 낮춰 목록을 더 보여 준다. 대신 Download와 화살표가 작아진다.</p>
+    <div class="pair">
+      <figure><figcaption>07 · 승인 시안 재구성</figcaption>
+        <div class="screen old picking" lang="en"><header>Done</header><div class="title">Your clips</div>
+          <div class="date"><samp>11/26 THU</samp> – The Climb Seongsu <samp>06</samp></div>
+          <div class="feed"><div class="grid"><div><samp>0:12</samp></div><div><samp>0:08</samp></div><div class="pending">•••</div>
+            <div><samp>0:19</samp></div><div><samp>0:06</samp></div><div><samp>0:15</samp></div></div></div>
+          <div class="tray"><div><span><em>01</em> selected</span><b>Select all</b>
+            <svg width="44" height="44" viewBox="0 0 44 44" role="img" aria-label="Cancel selection"><path d="M17 17L27 27M27 17L17 27" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+          </div><div class="download">Download <b>↓</b></div></div>
+        </div>
+      </figure>
+      <figure><figcaption>현행 · 상단에서만 해제</figcaption>
+        <div class="screen picking" lang="en"><header><span>Sign out</span>Done</header><div class="title">Your clips</div>
+          <div class="date"><span>11/26 THU</span> – The Climb Seongsu <samp>06</samp></div>
+          <div class="feed"><div class="grid"><div><samp>0:12</samp></div><div><samp>0:08</samp></div><div class="pending">•••<span>Preparing</span></div>
+            <div><samp>0:19</samp></div><div><samp>0:06</samp></div><div><samp>0:15</samp></div></div></div>
+          <div class="tray"><div><span>01 selected</span><b>Select all</b></div><div class="download">Download <b>↓</b></div></div>
+        </div>
+      </figure>
+    </div>
+    <small>07-selection.jpg는 전체 선택 상태다. 미선택 원도 보이도록 한 편만 골랐다. 인계 문구는 ‘시간만 smoked glass’지만 시안 independent-ui.css의 .tick에도 옅은 바탕이 있다. 현행 library.css.ts:31–35, download/clip-download.tsx:40과 비교한다.</small>
+  </section>
+
+  <section id="player">
+    <h2>L03 / 재생 중 날짜와 이동 버튼</h2>
+    <p>시안은 요일과 시각을 묶고 영상 위에 가는 꺾쇠를 얹는다. 현행은 요일을 날짜 옆으로 옮기고 닫기와 이동 화살표 뒤를 어둡게 채운다. 밝은 장면에서 선명한 대신 가리는 면적이 크다.</p>
+    <div class="pair">
+      <figure><figcaption>08 · 승인 시안 재구성</figcaption>
+        <div class="screen old player" lang="en"><div class="film">
+          <div class="meta"><strong><em>11/26</em>The Climb<br>Seongsu<samp>THU / 19:36</samp></strong><span>×</span></div>
+          <div class="transport"><b>Pause</b><samp>0:02 / 0:08</samp><span>‹</span><span>›</span></div>
+        </div></div>
+      </figure>
+      <figure><figcaption>현행 · 날짜 옆 요일과 버튼 배경</figcaption>
+        <div class="screen player" lang="en"><div class="film">
+          <div class="meta"><strong><samp>11/26 THU</samp>The Climb Seongsu<small>19:36</small></strong><span>×</span></div>
+          <div class="transport"><b>Pause</b><samp>0:02 / 0:08</samp><span>←</span><span>→</span></div>
+        </div></div>
+      </figure>
+    </div>
+    <small>시안 08-player.jpg · 현행 clip-player.tsx:78–86, player.css.ts. 눈금은 양쪽 모두 영상 높이의 절반이며 오른쪽 여백은 23px이다.</small>
+  </section>
+
+  <section id="home">
+    <h2>H01 / 로그인 전, 등반 기록 소개</h2>
+    <p><b>여기부터는 모두 새 배치안이다.</b> PRD에서 정한 문구 외에는 임시 문구다. A는 흑백 등반 사진을 먼저 보여 주고 로그인은 엄지 가까이에 둔다. B는 설명과 로그인을 위로 모아 짧은 화면에서도 먼저 보인다.</p>
+    <div class="pair">
+      <figure><figcaption>A · 사진 먼저</figcaption>
+        <div class="screen entry" lang="en"><header></header><div class="photo"></div>
+          <div class="copy"><div class="title">Watch your climbs.</div>ChalkCut records your climbs so you can watch them at home.</div>
+          <div class="google">Sign in with Google</div>
+        </div>
+      </figure>
+      <figure><figcaption>B · 로그인 먼저</figcaption>
+        <div class="screen entry" lang="en"><header></header>
+          <div class="copy"><div class="title">Watch your climbs.</div>ChalkCut records your climbs so you can watch them at home.</div>
+          <div class="google">Sign in with Google</div><div class="photo"></div>
+        </div>
+      </figure>
+    </div>
+    <small>F3 · 홈 로그인은 아래 H02로, /clips 로그인은 영상함으로 돌아간다. 사전 로그인용 포스터와는 진입 경로가 다르다. 어느 곳에서도 인쇄하지 않는다.</small>
+  </section>
+  <section id="member">
+    <h2>H02 / 다시 온 회원의 홈</h2>
+    <p>A는 환영 인사와 영상함 입구를 먼저 보여 준다. B는 최근 암장과 본인 영상을 먼저 보여 주지만 영상함으로 가는 길은 더 아래에 있다. 기록이 없는 회원에게는 예시 기록 대신 첫 이용을 안내한다.</p>
+    <div class="pair">
+      <figure><figcaption>A · 환영 인사와 바로가기 먼저</figcaption>
+        <div class="screen member" lang="en"><header>Sign out</header><div class="title">Welcome back.</div><div class="view">View clips</div>
+          <div class="visit"><samp>11/26 THU</samp>The Climb Seongsu</div><div class="recent"><div><samp>0:12</samp></div><div><samp>0:08</samp></div></div>
+        </div>
+      </figure>
+      <figure><figcaption>B · 최근 방문 먼저</figcaption>
+        <div class="screen member" lang="en"><header>Sign out</header>
+          <div class="visit"><samp>11/26 THU</samp>The Climb Seongsu</div><div class="recent"><div><samp>0:12</samp></div><div><samp>0:08</samp></div></div>
+          <div class="title">Welcome back.</div><div class="view">View clips</div>
+        </div>
+      </figure>
+    </div>
+  </section>
+  <section id="invalid">
+    <h2>C06 / 주소가 만료됐거나 이미 쓰였다면</h2>
+    <p>A는 다시 할 행동을, B는 주소가 유효하지 않다는 사실을 먼저 알린다. A는 빠르게 읽히지만 로그인 직후의 재태깅 안내와 헷갈릴 수 있다. 두 안 모두 이전 회원 정보 없이 스테이션에서 다시 댈 곳을 표시한다.</p>
+    <div class="pair">
+      <figure><figcaption>A · 행동 먼저</figcaption><div class="screen error" lang="en"><header></header>
+        <div class="title">Tap again.</div><div class="reason">This tap is no longer valid.</div><div class="station"><span class="signal">NFC</span></div><div>Tap the NFC mark on the station.</div>
+      </div></figure>
+      <figure><figcaption>B · 상태 먼저</figcaption><div class="screen error paper" lang="en"><header></header>
+        <div class="reason">This tap is no longer valid.</div><div class="station"><span class="signal">NFC</span></div><div class="title">Tap again.</div><div>Tap the NFC mark on the station.</div>
+      </div></figure>
+    </div>
+    <small>오류와 구분할 안내 · 실물 K01은 “Unlock your phone. Tap here.”이다. 인증 직후 C02는 사전 로그인 시 “Tap here.”, 현장 로그인 시 “Tap again.”이다. C06–C08의 홀드와 프린터는 사용자가 고른 초크 드로잉으로 그렸다.</small>
+  </section>
+  <section id="unsent">
+    <h2>C07 / 인쇄 요청을 보내지 못했다면</h2>
+    <p>A는 데스크 안내가 크게 보여 바로 이동하기 쉽다. B는 미전송 사실을 먼저 확인할 수 있지만 아래까지 읽어야 다음 행동이 보인다. 재시도 버튼이나 완료 표시는 없다.</p>
+    <div class="pair">
+      <figure><figcaption>A · 문의처 먼저</figcaption><div class="screen error" lang="en"><header></header>
+        <div class="title">Ask the front desk.</div><div class="reason">Your print request wasn’t sent.</div><div class="printer" aria-hidden="true"><span class="signal">!</span></div>
+      </div></figure>
+      <figure><figcaption>B · 미전송 먼저</figcaption><div class="screen error paper" lang="en"><header></header>
+        <div class="reason">Your print request wasn’t sent.</div><div class="printer" aria-hidden="true"><span class="signal">!</span></div><div class="title">Ask the front desk.</div>
+      </div></figure>
+    </div>
+  </section>
+  <section id="unknown">
+    <h2>C08 / 전송 후 인쇄 결과를 모른다면</h2>
+    <p>A는 프린터부터 확인하도록 시선을 이끈다. B는 결과를 모른다는 사실을 먼저 강조해 C07과 구분하기 쉽다. 실제 출력을 확인하고 직원에게 문의한다. 직원 확인 전에는 다시 전송하지 않는다.</p>
+    <div class="pair">
+      <figure><figcaption>A · 확인 순서 먼저</figcaption><div class="screen error" lang="en"><header></header>
+        <div class="title">Check the printer.</div><div class="reason">We can’t confirm printing.</div><div class="printer" aria-hidden="true"><span class="signal">?</span></div><div>Look for your sticker, then ask the front desk. Don’t tap again.</div>
+      </div></figure>
+      <figure><figcaption>B · 결과 불명 먼저</figcaption><div class="screen error paper" lang="en"><header></header>
+        <div class="reason">We can’t confirm printing.</div><div class="printer" aria-hidden="true"><span class="signal">?</span></div><div class="title">Check the printer.</div><div>Look for your sticker, then ask the front desk. Don’t tap again.</div>
+      </div></figure>
+    </div>
+  </section>
+  <footer>
+    <h2>대조 근거와 한계</h2>
+    <p>보존본 index.html의 승인 캡처 05–08과 design/library-review/duration-phone.html의 empty·기본·selection·P02 상태를 확인했다. 현행 경로는 e225d67의 apps/clip-library/src/features 기준이다. 색과 서체는 packages/ui/src/tokens/library.css.ts를 참고했다.</p>
+    <p>docs/open-issues.md D1과 docs/history/2026-12-19.md의 QA-2를 대조했다. 기존 apps/clip-library/test/clip-library.test.ts:29·848·871·956·970·1041은 빈 상태, 선택, 복귀, 대비 관련 속성과 저장 도구를 검사한다. 새 시안의 사용성이나 저장 성공을 입증하지 않는다.</p>
+    <p>키보드로는 목차와 아래 링크만 이동한다. 밑줄과 배경으로 현재 위치를 표시한다. 제품에서는 라임색 선택 표시와 키보드 위치를 구분할 수 있는지, 확대하거나 재생을 닫아도 보던 곳을 찾을 수 있는지 별도로 확인한다.</p>
+    <a href="#top">목차로 돌아가기</a>
+  </footer>
+</main>
+</html>

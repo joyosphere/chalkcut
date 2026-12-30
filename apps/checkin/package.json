@@ -1,0 +1,1 @@
+{"name":"@chalkcut/checkin","private":true,"type":"module","volta":{"extends":"../../package.json"},"scripts":{"labels":"npm run build:server && node label-station.ts","build:server":"tsc -p ../clip-library/server/tsconfig.json && tsc -p server/tsconfig.json","test:server":"npm run build:server && node --test server/.build/checkin/server/test/*.test.js"}}

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "files": { "includes": ["apps/checkin/**", "apps/clip-library/**", "apps/web/**", "apps/api/**", "packages/**", "scripts/**", "!**/migrations/meta"] },
+  "formatter": { "enabled": false },
+  "assist": { "enabled": false },
+  "javascript": { "parser": { "unsafeParameterDecoratorsEnabled": true } },
+  "linter": { "rules": { "preset": "recommended" } },
+  "overrides": [
+    {
+      "includes": ["apps/**", "packages/ui/src/components/**"],
+      "plugins": ["./rules/no-raw-var.grit"],
+      "linter": { "rules": { "style": { "noRestrictedImports": { "level": "error", "options": { "paths": {
+        "@vanilla-extract/css": {
+          "importNames": ["style", "styleVariants", "globalStyle"],
+          "message": "Use @chalkcut/ui/style for token-checked styles."
+        } } } } } } }
+    },
+    { "includes": ["apps/api/**"], "linter": { "rules": { "style": { "useImportType": "off" } } } }
+  ]
+}

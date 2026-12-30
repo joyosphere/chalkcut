@@ -1,0 +1,10 @@
+[mcp_servers.espressif-docs]
+url = "https://mcp.espressif.com/docs"
+
+[mcp_servers.labelixa]
+url = "https://api.labelixa.com/mcp"
+enabled_tools = ["zpl_preview", "zpl_validate", "zpl_command_help"]
+
+[mcp_servers.zplab]
+command = "node"
+args = [".tools/zplab/packages/mcp-server/node_modules/tsx/dist/cli.mjs", ".tools/zplab/packages/mcp-server/src/index.ts"]

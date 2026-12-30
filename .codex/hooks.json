@@ -1,0 +1,9 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "test -z \"$GIT_DIR$GIT_WORK_TREE\" && node \"$(git rev-parse --show-toplevel)/scripts/harness/session.mjs\" hook", "timeout": 3 }] }],
+    "PreCompact": [{ "hooks": [{ "type": "command", "command": "test -z \"$GIT_DIR$GIT_WORK_TREE\" && node \"$(git rev-parse --show-toplevel)/scripts/harness/session.mjs\" hook", "timeout": 3 }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "test -z \"$GIT_DIR$GIT_WORK_TREE\" && node \"$(git rev-parse --show-toplevel)/scripts/harness/session.mjs\" hook", "timeout": 3 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "test -z \"$GIT_DIR$GIT_WORK_TREE\" && node \"$(git rev-parse --show-toplevel)/scripts/harness/session.mjs\" hook", "timeout": 3 }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "test -z \"$GIT_DIR$GIT_WORK_TREE\" && node \"$(git rev-parse --show-toplevel)/scripts/harness/session.mjs\" hook", "timeout": 3 }] }]
+  }
+}

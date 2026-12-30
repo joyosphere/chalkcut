@@ -1,0 +1,89 @@
+/** @jsxImportSource preact */
+import type { ComponentChildren } from 'preact'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
+import * as css from '../library.css'
+
+// Only the intent to hide the library survives navigation. SessionEntry always checks the server.
+const key = 'chalkcut-sign-out'
+let pending: string | null = null
+const tabs = new BroadcastChannel(key)
+let fallback: string | null = null
+
+function intent() {
+  try {
+    const marker = document.cookie.split('; ').find(item => item.startsWith(`${key}=`))
+    return marker?.slice(key.length + 1) ?? fallback
+  } catch { return fallback }
+}
+
+function publish(value: string | null) {
+  // All tabs read one marker, including those that missed a broadcast while away.
+  const secure = location.protocol === 'https:' ? '; Secure' : ''
+  fallback = null
+  try {
+    document.cookie = `${key}=${value ?? '; Max-Age=0'}; Path=/clips; SameSite=Strict${secure}`
+  } catch { /* Keep open documents masked even when cookie writes are blocked. */ }
+  if (value && !intent()) fallback = value
+  tabs.postMessage(fallback)
+}
+
+tabs.onmessage = event => {
+  if (!pending) fallback = event.data
+  tabs.dispatchEvent(new Event('change'))
+}
+
+async function signOut() {
+  if (pending) return
+  pending = crypto.randomUUID()
+  publish(pending)
+  tabs.dispatchEvent(new Event('change'))
+  // Let Preact unmount the library and abort its feed, player and file queue before the POST.
+  await Promise.resolve()
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => {
+    controller.abort()
+    pending = null
+    tabs.dispatchEvent(new Event('change'))
+  }, 10_000)
+  const response = await fetch('/api/session/logout', {
+    method: 'POST', headers: { 'X-Checkin-Action': 'sign-out' },
+    cache: 'no-store', redirect: 'error', signal: controller.signal,
+  }).catch(() => null)
+  clearTimeout(timeout)
+  if (controller.signal.aborted) return
+  const confirmed = response?.status === 204
+  if (confirmed && intent() === pending) publish(null)
+  pending = null
+  tabs.dispatchEvent(new CustomEvent('change', { detail: { confirmed } }))
+}
+
+function phase() {
+  return pending ? 'pending' : intent() ? 'retry' : 'library'
+}
+
+export function DeviceSession({ recheck, children }: {
+  recheck: () => void; children: (start: () => void) => ComponentChildren
+}) {
+  const [state, setState] = useState(phase)
+  const retry = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    function refresh(event: Event) {
+      const next = phase()
+      if (next === 'library' || (event instanceof CustomEvent && event.detail.confirmed)) recheck()
+      else setState(next)
+    }
+    tabs.addEventListener('change', refresh)
+    return () => tabs.removeEventListener('change', refresh)
+  }, [recheck])
+  useLayoutEffect(() => { retry.current?.focus() }, [state])
+  if (state === 'library') return children(signOut)
+  return <main class={css.shell}>
+    <header class={css.top}><img class={css.logo} alt="ChalkCut" src="/checkin/chalkcut-wordmark.svg" /></header>
+    <div class={css.tray}>
+      {state === 'pending' ? <p role="status">Signing out…</p> : <>
+        <p role="alert">Sign-out not confirmed.</p>
+        <button ref={retry} class={css.recoverAction} type="button" onClick={signOut}>Retry sign out</button>
+      </>}
+    </div>
+  </main>
+}

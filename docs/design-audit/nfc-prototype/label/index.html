@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>S01 · 흑백 라벨 견본</title>
+  <link rel="stylesheet" href="label.css">
+</head>
+<body id="S01">
+  <header>
+    <h1>라벨 견본 <small>100 × 100 mm</small></h1>
+    <p>화면 폭에 맞춘 견본입니다. 주소와 무늬는 예시이며 실제 인쇄나 판독은 하지 않습니다.</p>
+  </header>
+  <main lang="en" aria-label="Sample sticker">
+    <img src="../../../../apps/web/public/checkin/chalkcut-wordmark.svg" alt="ChalkCut">
+    <svg role="img" aria-label="Sample marker" viewBox="0 0 8 8" shape-rendering="crispEdges">
+      <rect width="8" height="8" fill="black"/>
+      <path fill="white" d="M3 1h2v1H3z M6 1h1v1H6z M1 2h1v1H1z M4 2h3v1H4z
+        M1 3h2v1H1z M4 3h1v1H4z M3 4h1v1H3z M5 4h1v1H5z
+        M2 5h3v1H2z M6 5h1v1H6z M1 6h1v1H1z M3 6h1v1H3z"/>
+    </svg>
+    <span>seongsu.climber.weekend.bouldering.team.2026<wbr>@example.com</span>
+  </main>
+  <aside aria-label="시연 도구">
+    <button type="button" id="length" aria-pressed="true">긴 주소 보기</button>
+    <button type="button" id="confirm">출력 확인 대역 · C04</button>
+    <output></output>
+  </aside>
+  <script>
+    // WebKit에서 확대해도 주소가 용지 너비에 맞게 줄어들도록 실제 레이아웃 폭을 쓴다.
+    new ResizeObserver(([entry]) => {
+      entry.target.style.fontSize = entry.contentRect.width * 0.0315 + 'px';
+    }).observe(document.querySelector('main'));
+    const toggle = document.querySelector('#length');
+    const localPart = document.querySelector('main span').firstChild;
+    const longAddress = localPart.data;
+    toggle.onclick = () => {
+      const useLong = toggle.getAttribute('aria-pressed') !== 'true';
+      toggle.setAttribute('aria-pressed', String(useLong));
+      localPart.data = useLong ? longAddress : 'seongsu.climber';
+    };
+    document.querySelector('#confirm').onclick = () => {
+      document.querySelector('output').textContent = 'C04 · 체크인 완료 화면으로 이동하는 대역입니다.';
+      window.dispatchEvent(new CustomEvent('nfc:go', { detail: { unit: 'C04' } }));
+    };
+  </script>
+</body>
+</html>

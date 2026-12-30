@@ -1,0 +1,252 @@
+# 로컬 스티커 등록 API
+
+저장소 루트에서 Node.js 26.15.1과 npm 11.21.3으로 `npm ci`를 실행한다. 개발과 API·체크인 시험에는 PostgreSQL 18.7을 사용한다.
+
+## Docker에서 빈 개발 DB 열기
+
+아래 블록은 [공식 이미지](https://hub.docker.com/_/postgres)에서 매번 새 DB를 만들고 [마이그레이션](../../packages/db/migrate.mjs)을 두 번 실행한다. 두 컨테이너는 네트워크를 끄고 익명 볼륨의 Unix 소켓만 공유한다. DB 파일은 메모리에 두고 소스와 설치된 모듈은 읽기 전용으로 연결한다.
+
+```sh
+(
+  set -eu
+  socket=/tmp/chalkcut-pg.dev
+  db=$(docker run --rm -d --network none --tmpfs /var/lib/postgresql -v "$socket" \
+    -e PGHOST="$socket" -e PGUSER=fixture -e PGDATABASE=postgres postgres:18.7-alpine sh -ec '
+      chown postgres "$PGHOST"
+      gosu postgres initdb -U fixture --auth-local=trust --auth-host=reject
+      exec gosu postgres postgres -h "" -k "$PGHOST"')
+  trap 'docker stop "$db" >/dev/null' EXIT
+  docker exec "$db" timeout 30 sh -c 'until pg_isready -q; do sleep 1; done'
+  docker exec "$db" psql -XAt -v ON_ERROR_STOP=1 -c 'SHOW server_version_num' \
+    -c "SELECT inet_server_addr() IS NULL, count(*) FROM pg_tables WHERE schemaname = 'public'"
+  for run in 1 2; do
+    docker run --rm --network none --volumes-from "$db":ro -e CHALKCUT_TEST_SOCKET="$socket" \
+      -v "$PWD/packages/db:/app/packages/db:ro" -v "$PWD/node_modules:/app/node_modules:ro" \
+      node:26.15.1-alpine node /app/packages/db/migrate.mjs
+    docker exec "$db" psql -XAt -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM drizzle.__drizzle_migrations'
+  done
+)
+```
+
+처음에는 서버 버전 번호 `180007`과 `t|0`(Unix 소켓 연결, public 테이블 0개)이 나온다. 마이그레이션 이력은 두 번 모두 같은 수여야 한다. 기대 건수는 [마이그레이션 이력](../../packages/db/migrations/meta/_journal.json)의 항목 수와 같다.
+직접 확인하려면 `done` 다음 줄에 `docker exec -it "$db" psql -X`를 넣는다. 블록이 끝나면 이번 컨테이너와 익명 볼륨만 정리된다. 기존 DB나 볼륨은 연결하지 않는다.
+후속 세션 작업에서도 빈 DB에 테스트별로 합성 자료를 준비한다. 공통 시드가 필요해지면 그때 실행 절차를 추가한다.
+
+## API와 체크인 테스트
+
+일반 사용자로 PostgreSQL 18.7 도구의 `bin` 디렉터리를 `PATH` 앞에 두고 `pg_config --version`과 `pg_config --bindir`를 확인한다. 저장소 루트에서 [개발용 로그인](#개발용-로그인-로컬-전용)에 필요한 브라우저와 `openssl`을 준비한 뒤 `npm test`를 실행한다.
+[시험 실행기](test/run.sh)와 [체크인 실행기](../checkin/server/local/database.ts)는 각자 `initdb`로 빈 클러스터를 만들고 비공개 임시 폴더의 Unix 소켓으로 접속한다. Docker를 따로 띄울 필요는 없다.
+두 시험은 실제 서버의 `server_version_num`이 `180007`인지 검사한다. [CI](../../.github/workflows/api-tests.yml)에서도 같은 패치의 서버와 클라이언트를 설치한다. HTTP 서버는 루프백에서만 시험한다.
+
+## L1 · 일회용 주소 활성화 비교
+
+저장소 루트에서 `node_modules/.bin/tsc -p apps/api && node --test apps/api/.build/test/tap-activation.test.js`로 [합성 시험](test/tap-activation.test.ts)만 실행한다.
+[비교 함수](nfc-checkin/tap-activation.ts)는 고정된 등록 목록, 주소 해시, 로그인·이메일 검증 여부와 밀리초 단위 시계를 받는다. 스테이션과 최초 접촉 시각이 모두 같으면 한 접촉으로 본다. 최초 시각이 다르면 서버는 두 접촉이 겹쳤는지 알 수 없다. 장치는 접촉이 겹치면 관련된 모든 주소에 `overlap`을 보고해야 한다. 한쪽만 보고하면 다른 주소가 활성화될 수 있어 [N1](../../docs/open-issues.md)에서 실기로 확인한다. 입력이 올 때마다 기한을 검사한다. `activated`는 주소당 한 번만 반환하는 시험 결과다. L2H의 격리 시험에서만 로그인과 발급 원장에 연결한다.
+
+## L2H · 격리 HTTP 발급 요청
+
+[로그인 시험](test/login-session.test.ts)에서만 `buildApi`에 합성 스테이션과 결과 조회 함수(`nfcTrial`)를 주입해 [발급 경로](nfc-checkin/issue-request.ts)를 연다. 같은 출처의 `POST /api/nfc/issue`에 `X-Checkin-Action: issue`와 64자리 소문자 16진수 일회용 값을 본문으로 보낸다. 서버가 해시로 최종 접촉 보고를 기다리고 기기 자격을 다시 확인한다. 보고나 요청이 늦게 도착해도 장치가 보고한 최초 접촉 시각을 그대로 보존해 기한과 재출력 조건을 검사한다. 서버가 요청을 처리하는 시각은 서울 발급일과 작업별 요청 시각에 쓴다.
+응답은 모두 빈 본문과 `no-store`를 쓴다. 작업 저장은 201, 입력 오류는 400, 기기 자격 누락은 401, 자동 조회나 출처 오류는 403, 접촉 거절·중복은 409, 후보 소진·재시도 필요는 503, 예상 밖 오류는 500이다. 주소를 닫은 기록은 한 시험 서버의 메모리에만 있다. 활성화 전 접촉 보고가 없거나 접촉·암장 조회가 실패하면 기한 내에 다른 회원도 같은 주소로 다시 요청할 수 있다. 활성화 후 발급 저장에 실패해 [전체 롤백을 확인한 경우](../../docs/history/decisions.md#2026-12-25)에는 새로 태그해야 한다.
+
+## L3 · 본인 출력 상태 조회
+
+L2H와 같은 격리 서버에서만 `GET /api/nfc/print-status?jobId=<UUIDv7>`을 연다. 발급 응답은 빈 201로 유지하고 [시험](test/login-session.test.ts)에서 원장의 최초 출력과 재출력 작업 ID를 각각 읽는다. 요청마다 단기 세션이나 기기 쿠키로 회원을 확인한다. 자동 조회는 쿠키를 발급하거나 유휴 기한을 늘리지 않는다.
+
+[조회 함수](nfc-checkin/print-status.ts)는 해당 작업이 본인의 종료되지 않은 발급에 속하고 발급일이 조회일과 같을 때만 합성 결과를 읽는다. 발급일은 원장의 `issued_on`을 쓰고 조회일은 서버 시각을 서울 날짜로 변환해 구한다. 200 본문에는 `status`만 담는다. 결과가 없으면 대기(`pending`)로 보고 정상 출력(`printed`), 미전송(`unsent`), 결과 불명(`unknown`)을 구분한다. 조회로 새 작업을 만들거나 복구를 시작하지 않는다.
+
+모든 응답에 `no-store`를 설정하고 오류 본문은 비운다. 인증 실패는 401, 작업 ID의 형식·개수 오류나 다른 매개변수는 400이다. 타인 작업, 없는 작업, 종료된 발급에는 모두 404를 반환한다. 서울 자정부터는 전날 발급이 종료되지 않았어도 최초 출력과 재출력 모두 같은 404를 반환한다. 작업 ID 불일치, 잘못된 상태나 완료 시각, 조회 실패는 500이다.
+
+## L2 · 격리 원장의 발급과 출력 작업
+
+[내부 발급 함수](nfc-checkin/issuance.ts)는 최초 발급과 [정상 출력 후 재출력](../../docs/nfc-checkin-plan.md#발급과-출력--r3r4)을 처리한다. 인증과 접촉을 검증한 호출자가 제공하는 주소 해시, 회원·암장 ID, 발급 시각, 사전 버전과 후보 무늬를 받는다. 이메일과 주소 원문은 받지 않는다. [원장 시험](test/nfc-issuance.test.ts)과 격리 HTTP 시험에서만 호출한다. 프린터로 전송하지 않는다.
+
+- `created`는 주소 소비, 회원과 무늬를 연결한 발급, 출력 작업 한 건이 함께 저장됐다는 뜻이다. 출력 완료를 뜻하지 않는다.
+- `used`는 이미 소비한 주소다. 이전 회원이나 작업 정보를 반환하지 않는다.
+- `reprint`는 같은 암장·서울 날짜·회원의 유효한 발급에 새 UUIDv7 작업 한 건을 추가하고 새 주소를 함께 소비했다는 뜻이다. 발급 ID·무늬·사전 버전·소유자를 유지한다. 새 무늬 후보는 필요 없다.
+- `duplicate`는 유효한 발급이 있지만 재출력 조건을 충족하지 못해 새 주소만 소비한 경우다. 최초 작업이 없거나 출력 대기·결과 불명·미전송 상태여도 이 주소로는 나중에 재출력할 수 없다.
+- 미사용 무늬를 우선하며 [원장의 재사용 제한](../../packages/db/README.md#0010-격리-원장의-무늬-재사용-제한)에 걸리면 다음 후보를 시도한다. 소진 시 `exhausted`, 교착 상태로 중단되면 `retry`를 반환하며 둘 다 전체를 롤백한다. 그 밖의 저장 오류는 롤백 후 호출자에게 전달한다. 연결이 끊겨 롤백도 실패하면 호출자는 롤백 오류를 받을 수 있다.
+
+L4부터 [0013 이관](../../packages/db/README.md#0013-출력-작업별-요청-시각)을 먼저 적용해야 한다. 최초 출력과 재출력 모두 서버가 요청을 처리할 때 읽은 `tap.issuedAt`을 새 작업의 `requested_at`에 저장한다. 같은 주소를 다시 쓰거나 작업 저장에 실패해도 이전 작업의 시각은 바뀌지 않는다.
+
+발급 트랜잭션은 시작하자마자 `print_jobs`에 `ROW EXCLUSIVE` 잠금을 건 뒤 `tap_grants`에 쓴다. [0011 이관](../../packages/db/README.md#0011-새-접촉별-재출력-작업)과 같은 순서로 잠그면 두 트랜잭션이 서로를 기다리는 일을 피할 수 있다. 다른 발급도 같은 잠금을 동시에 얻을 수 있다. [경합 시험](test/nfc-issuance-migration.test.ts)은 발급과 이관을 번갈아 먼저 시작해 두 회원의 발급과 권한 예약을 대조한다. 이 두 시험에서만 현재 발급 함수를 실행할 수 있도록 0010까지 적용한 DB에 0013의 열을 먼저 추가한 뒤 0011과 경합시킨다.
+
+L2R은 회원과 유효한 발급을 차례로 잠근 뒤 별도 쿼리로 작업을 읽는다. 잠금을 기다리는 동안 확정된 작업까지 확인하기 위해서다. 현재 원장에는 작업 순서가 없고 UUID 정렬로도 순서를 보장할 수 없다. 마지막 작업을 포함해 해당 발급의 모든 작업 ID와 해당 결과를 대조한다. 이력 일부가 없으면 재출력을 보류하며 확인 비용은 작업 수에 따라 늘어난다.
+
+## L5 · 발급과 본인 조회의 출력 완료 판정
+
+격리 시험에서만 `readPrint`로 합성 결과를 제공한다. [발급](nfc-checkin/issuance.ts)과 [본인 조회](nfc-checkin/print-status.ts)는 작업 ID가 일치하고 최초 발급 시각 ≤ 작업별 요청 시각 ≤ 완료 시각일 때만 성공을 인정한다. 시각은 정수 밀리초로 비교한다. 정상 재출력에서는 모든 작업이 새 접촉 시각(`touchedAt`) 전에 끝나야 한다. 조회에서는 해당 작업이 조회 시각과 동시에 끝난 경우까지 인정한다.
+
+요청 시각이 비어 있는 과거 최초 작업만 같은 트랜잭션에서 기록한 발급 시각을 기준으로 삼는다. 과거 재출력의 요청 시각이 비어 있으면 다른 조건을 충족한 완료 응답도 조회에서 `unknown`으로 표시한다. 응답이 없으면 `pending`이다. 기록된 요청 시각이 유효하지 않거나 발급보다 이르면 완료 응답을 거부하고 빈 500을 반환한다. 발급에서는 아래 두 예외를 제외하고 성공을 확인할 수 없으면 새 주소만 소비하고 작업을 추가하지 않는다. 기존 시각은 보정하지 않으며 E3 실물 검증 전까지 실제 완료 판정은 연결하지 않는다.
+
+## L6 · 응답이 끊긴 재출력
+
+최초 출력이 정상 완료된 같은 회원·암장·서울 당일의 유효한 발급에만 [D38](../../docs/history/decisions.md#2026-12-27)을 적용한다. 이전 재출력 중 다음 두 경우에는 완료로 간주하지 않고 새 접촉을 허용할 수 있다.
+
+- 작업 ID가 일치하는 `unknown` 결과에 서버가 확인한 응답 유실 시각(`responseLostAt`)이 있다. 발급 시각과 기록된 요청 시각보다 이른 유실은 거부한다.
+- 과거 재출력에 요청 시각만 없고 나머지 검사를 통과한 완료 응답이 있다.
+
+모든 작업의 완료 또는 유실 시각보다 나중에 새로 접촉해야 한다. 해당 발급을 잠근 상태에서 서버가 주입한 `readPrinter`가 정상(`ready`)과 빈 대기열(`queueEmpty`)을 모두 확인해야 한다. 요청 본문과 헤더로는 이 조건을 충족할 수 없다. 대기·미전송·결과 누락·일반적인 결과 불명은 계속 차단한다.
+
+새 주소를 소비하면서 같은 발급과 무늬에 새 작업 한 건만 저장한다. 이전 작업은 재전송하지 않으며 본인 조회에서도 `unknown`으로 남는다. 장비 상태와 응답은 격리 시험의 합성 입력이다.
+
+`npm test -w @chalkcut/api`는 마이그레이션 직후 복제한 빈 `nfc_test`에서만 제한 기간을 6개월로 설정하고 합성 자료로 경합과 롤백을 검증한다.
+
+## 등록 API
+
+`POST /api/check-in`의 JSON 본문에서는 라벨의 QR을 스캔한 값인 `code`만 읽는다. 회원은 서비스 세션으로 확인하고 암장과 시계는 서버에서 주입한다.
+등록 SQL은 이 암장의 서울 기준 당일 발급 기록에서 QR이 일치하고 발급 시각이 등록 시각보다 늦지 않은 라벨만 회원에게 연결한다.
+성공은 201, 해당 라벨의 중복 등록은 409, 인증 실패는 401이다. 암장이 없거나 발급 조건을 만족하지 않으면 과거 등록 여부와 관계없이 404다.
+이 네 응답의 본문은 비어 있으며 기존 소유자는 공개하지 않는다. 폼 인코딩 요청은 415로 거부하며 스티커를 등록하지 않는다.
+
+npm의 `pg` 8.23.1은 DB에 접속하는 드라이버이며 PostgreSQL 엔진 버전과 별개다. Node 타입은 같은 메이저인 26.x를 사용한다.
+
+[실행 서버](../checkin/server/README.md)의 Google·개발 로그인은 발급 기록만 사용한다. 마커 번호, 요청 ID, 설정 목록은 발급 근거가 아니다.
+정적 코드는 `buildRegistrationApi`를 사용하는 격리 시험에서만 허용한다. 실제 세션 시험은 임시 DB에서 `issueStickerLabel`로 발급한 QR을 사용한다.
+RDS 접속, 맥북용 API, 실제 화면과 카메라 스캔은 시험하지 않는다.
+
+스키마의 원본은 `packages/db/schema.ts`다. 변경 후 루트에서 `npm run generate -w @chalkcut/db`로 SQL과 이력을 생성하고 함께 검토한다.
+루트의 `npm run migrate`는 시험용 Unix 소켓(`CHALKCUT_TEST_SOCKET`)을 명시해야 실행된다. 앱 시작 시 자동으로 DB를 변경하지 않는다.
+이전 `claims.sql`을 적용한 DB는 초기 마이그레이션 대상이 아니다. 테이블이 이미 있으면 실패하며 기존 행을 덮어쓰지 않는다.
+공유 DB로 전환하려면 기존 스키마와 데이터를 대조하고 기준 이력을 정하는 절차를 별도로 검증해야 한다.
+
+API는 NestJS의 FastifyAdapter로 실행한다. TypeScript가 Nest 데코레이터를 컴파일한 뒤 같은 HTTP·DB 시험을 실행한다.
+등록 Guard는 검증 함수가 반환한 계정만 사용한다. 등록 단독 시험의 Bearer 값은 대역이며, 기본 앱은 Bearer로 인증하지 않는다.
+
+암장 slug는 `gyms.id`로 조회하며 `gym_id`, 서울 기준 `registered_on`과 정확한 등록 시각인 `registered_at`을 함께 저장한다. 미등록 암장 요청으로 암장이나 소유 행을 생성하지 않는다.
+
+### 회원·로그인 계정·세션 스키마
+
+회원의 식별자는 서비스에서 발급하는 `users.id`(UUID)다. `auth_identities`는 서버가 검증한 `(issuer, subject)`를 한 회원에게만 연결한다. 이메일, 프로필, Google 액세스·리프레시 토큰을 저장하는 열은 없다.
+`sessions`는 회원 ID, 중복될 수 없는 세션 해시, 만료 시각과 선택적인 폐기 시각을 보관한다. 서버는 쿠키에만 무작위 세션 원문을 보내고 DB에는 SHA-256 해시만 쓴다.
+
+`0002_account_schema`는 세 테이블을 추가할 뿐 기존 `sticker_claims.owner`를 바꾸거나 문자열에서 회원을 추정하지 않는다. 기존 소유권 이관은 별도 작업이다.
+`0003_clip_records`가 추가한 `clips`, `clip_objects` 테이블과 `sticker_claims.owner_user_id`의 의미는 [DB 스키마 문서](../../packages/db/README.md)에 있다. 등록 API는 이 중 회원 참조 열만 사용한다.
+
+내부 함수 `resolveVerifiedAccount`는 호출자가 이미 검증한 `issuer`와 `subject`로 회원 UUID를 조회한다. 계정이 없으면 회원과 로그인 계정을 한 트랜잭션에서 생성한다. 동시 첫 로그인으로 같은 키가 충돌하면 새 회원까지 롤백한 뒤 먼저 등록된 회원의 UUID를 반환한다. 이메일은 조회나 연결에 쓰지 않으며 이 함수는 HTTP 경로로 노출하지 않는다.
+
+### Google 로그인과 서비스 세션
+
+`buildApi`는 로그인과 등록을 함께 제공한다. 실행 서버는 성수점의 암장 slug, 공급자의 `Configuration`, 공개 출처, 진단 함수 및 세션 수명(초)을 주입한다.
+서버가 정한 OIDC 설정과 체크인 출처만 사용한다. 요청의 Host나 복귀 URL로 공급자·콜백·취소 목적지를 정하지 않는다.
+로컬 공급자는 테스트마다 루프백에서 열리며 임시 키로 서명한다. HTTP 허용은 이 공급자의 테스트 설정에만 적용한다.
+
+시작 경로는 `GET /api/gyms/theclimb-seongsu/auth/google`이며 콜백은 그 아래의 `/callback`이다.
+로그인 뒤 돌아갈 곳은 시작 요청의 고정된 선택 값으로 정한다. `next`가 없으면 체크인, `next=clips` 하나이면 영상함이다. 그 밖의 `next`(외부 주소, `//` 주소, 다른 경로, 값 두 개)는 로그인 시도를 만들지 않고 본문 없는 400으로 거부한다. 선택한 목적지는 서버의 로그인 시도 기록에 보관하므로 콜백 요청은 목적지를 바꿀 수 없다.
+로그인 시도마다 생성한 state·nonce·PKCE verifier를 서버에 보관하고, 브라우저에는 5분짜리 일회용 식별자만 쿠키로 보낸다.
+같은 PostgreSQL을 쓰는 서버들은 `login_attempts`에 일회용 식별자의 SHA-256 해시를 키로 로그인 시도를 공유한다. 시작한 서버가 종료돼도 다른 서버가 콜백을 처리한다.
+쿠키와 state가 각각 하나이고 모두 일치할 때만 만료 전 시도를 한 번 소비한다. 잘못된 state는 시도를 지우지 않는다. 취소도 시도를 소비하며, 공급자에게 코드를 보내기 전에 삭제를 커밋하므로 교환에 실패하면 로그인을 다시 시작해야 한다.
+취소하면 세션을 발급하지 않고 `/gyms/theclimb-seongsu/checkin?error=access_denied` 또는 `/clips?error=access_denied`로 보낸다. 같은 시작 경로로 다시 로그인할 수 있다. 정상 콜백은 서명과 클레임을 검증한 뒤 issuer와 subject로 회원을 찾고 서버가 생성한 32바이트 난수로 새 세션을 발급한다.
+브라우저는 `__Host-checkin-session` 쿠키(Secure, HttpOnly, SameSite=Lax, Path=/, `Max-Age`는 세션 수명)를 받고 체크인은 `/gyms/theclimb-seongsu/checkin/sticker`, 영상함은 `/clips`로 이동한다. 쿠키 수명과 DB의 `expires_at`은 같은 세션 수명을 따른다. 세션 만료는 서버가 매 요청에서 검사한다.
+`GET /api/session`은 유효한 세션이면 204, 세션이 없거나 만료·폐기되었으면 401을 반환한다. 두 응답 모두 본문이 없고 `Cache-Control: no-store`이며 회원 정보를 돌려주지 않는다.
+`GET /api/session`의 401에만 `X-Sign-In`을 보낸다. 개발 모드에서는 루프백 연결만 `enabled`이고, 로그인을 끈 서버에서는 항상 `disabled`다.
+Google 모드에서는 같은 DB에 아직 만료되지 않은 로그인 시도가 256건이면 `disabled`, 그보다 적으면 `enabled`다. 세션 조회는 자리를 예약하지 않는다. 로그인 시작 시에도 같은 기준으로 확인해 자리가 없으면 503을 반환한다.
+시도 저장이나 소비, 세션 또는 로그인 가능 여부 조회 중 DB 오류가 나면 본문과 `X-Sign-In` 없이 500을 반환한다. 시도를 소비하지 못하면 공급자를 호출하지 않는다.
+`buildApi`는 Google 또는 로컬 개발 로그인으로 발급된 유효한 서비스 세션의 회원 UUID를 새 스티커 행의 `owner`와 `owner_user_id`에 함께 쓴다.
+`buildRegistrationApi`의 범용 인증 결과는 실제 회원 UUID와 같아도 `owner`에만 쓰고 `owner_user_id`는 NULL로 둔다. 중복 요청은 이전 행을 수정하지 않는다.
+
+Google 로그인 실패 응답은 본문이 없고 `Cache-Control: no-store`다. 모듈은 주입한 `report` 함수에 `outcome`과 `reason`만 전달한다. 두 값은 코드에 정한 단어뿐이라서 요청한 목적지, 인가 코드, 토큰, client secret, 클레임, 공급자 오류 설명이 섞이지 않는다. 예상하지 못한 예외도 모듈 전용 filter가 받으므로 Nest 기본 처리기가 메시지와 stack을 기록하지 않는다.
+
+| 상태 | `outcome` | 의미 | `reason` |
+|---|---|---|---|
+| 400 | `invalid` | 이 로그인 시도를 거부한다 | `destination`(허용하지 않은 `next`), `transaction`, `grant_rejected`, `validation`, `token_time`(서버 시계 오차도 확인) |
+| 503 | `unavailable` | 공급자 장애이거나 대기 중인 시도가 가득 찼다 | `provider_unreachable`, `provider_response`, `provider_error`, `capacity` |
+| 500 | `error` | 서버 설정이나 코드를 확인해야 한다 | `configuration`, `identity_delivery`, `unexpected` |
+
+`provider_unreachable`는 시간 초과와, `fetch` 실패의 `cause.code`가 연결·DNS 오류 목록에 있는 경우에만 쓴다. 전송 함수의 구현 오류, 로컬 중단, 인증서 검증 실패처럼 네트워크 장애라고 확정할 수 없는 예외는 `500 error unexpected`로 남긴다.
+
+`cd apps/api && npm test`는 로컬 코드 교환, 콜백 거부, 위 실패 분류와 비노출, 회원 분리, 세션 발급·만료·폐기와 실제 등록 요청까지 포함한다.
+이 결과는 실제 Google 로그인 성공이나 모바일 쿠키 동작을 증명하지 않는다. 운영 Google 설정·배포 및 모바일 실기기 인수는 별도다.
+
+#### Google 이메일 검증 (A2)
+
+로그인 시작 시 `openid email`을 요청한다. 서버는 서명과 클레임 검사가 끝난 ID 토큰에서만 이메일을 읽는다. `email_verified`가 불리언 `true`이고 `email`이 온전한 주소이면 내부 `verified` 콜백의 두 번째 인자로 원문을 전달한다. 첫 번째 인자는 계속 `issuer`와 `subject`만 담는다.
+
+주소는 ASCII 문자로 최대 254자까지 받는다. `@` 앞은 점으로 구분한 빈 부분 없는 문자열(dot-atom)로 최대 64자이며, 뒤는 점으로 구분한 DNS 이름으로 각 부분은 1~63자이고 두 부분 이상이어야 한다. 주소가 없거나 조건에 맞지 않으면 `null`을 전달하고 기존 로그인과 QR 등록을 유지한다. 세션 발급기는 검증 여부만 사용한다. 이메일은 저장하거나 응답·진단·로그에 남기지 않는다.
+
+#### 기기별 로그인 유지 (A3)
+
+[세션 모듈](checkin-session.ts)은 단기 세션을 브라우저별 기록과 연결한다. Google에서 이메일을 검증한 경우에만 별도 32바이트 난수를 `__Host-checkin-device` 쿠키로 보낸다. 단기 쿠키와 같은 보호 속성을 쓰며 수명은 45일이다. 검증에 실패한 이메일로 로그인하면 이전 기기 쿠키를 지운다. 단기 전용 로그인은 기기 자격을 발급하지 않고 DB의 해시 자리에 독립적인 난수만 둔다.
+
+단기 쿠키가 만료되거나 사라져도 유효한 기기 쿠키로 목록을 조회할 수 있다. 두 쿠키가 오면 같은 기기와 같은 교체 단계에 속해야 한다. 어느 한쪽이 폐기됐거나 유휴 45일과 최초 인증 후 180일 중 하나에 도달하면 거부한다. [직접 사용](../../docs/nfc-checkin-plan.md#로그인과-일회용-주소--r1r3) 시 기기 행을 잠그고 현재 기기 비밀값과 저장한 난수로 같은 쿠키 쌍을 재발급한다. 새 쿠키를 처음 받으면 교체를 확정한다. 갱신에 실패해도 이미 등록한 결과와 권한이 유효한 영상 응답은 보존한다.
+
+#### 기기별 로그아웃 (A4)
+
+같은 출처의 `POST /api/session/logout`은 기기 행과 연결된 단기 세션을 잠근 뒤 함께 폐기한다. 폐기된 행의 교체 후보로는 인증하거나 교체를 확정할 수 없다. 커밋 후 빈 204와 두 쿠키의 `Max-Age=0`을 보낸다. 중복 쿠키는 400, 출처·동작 오류는 403, 저장 실패는 500이다. 실패 시 쿠키를 지우지 않는다.
+
+기존 `X-Checkin-Action: sign-out`은 비교값 없이 사용한다. 쿠키가 없거나 이미 종료한 자격이 확인되면 204로 정리한다. 응답 유실 뒤 재시도에 대비해 폐기한 행에 남은 현재 쿠키와 교체 후보의 해시를 각각 대조한다. 교체가 끝난 이전 쿠키나 로그인 회차·교체 단계가 섞인 자격은 409로 거부한다.
+
+[영상함 연동 전 시험](test/login-session.test.ts)에서는 조회와 종료에 모두 `X-Checkin-Action: sign-out-bound`를 쓴다. 인증된 `GET /api/session`만 `X-Logout-Context`에 기기별 로그인 회차의 비교값을 보낸다. 쿠키 교체로는 바뀌지 않고 다시 로그인하면 달라진다. 응답은 `no-store`이며 비교값을 로그에 남기지 않는다.
+
+종료 요청에는 최초 비교값을 같은 헤더로 다시 보낸다. 유효한 쿠키가 없거나 로그인 회차가 다르면 409다. 교체와 겹치면 최초 비교값을 유지하고 최신 쿠키로 한 번만 재시도한다. 재시도도 실패하면 화면을 가린 채 실패로 처리한다. 기존 동작으로 재시도하지 않는다.
+
+### 개발용 로그인 (로컬 전용)
+
+`buildApi`에 `login: { dev: true, sessionSeconds }`를 주면 Google 대신 `DevLoginModule`이 같은 시작 경로를 받아 회원 A·B 선택 화면으로 보낸다. 선택 링크는 `next=clips`를 유지한다. 시작과 회원 선택 모두 Google과 같은 목적지 규칙을 검사하며, 잘못된 값은 본문 없는 400과 `Cache-Control: no-store`로 거부한다.
+회원을 선택해야 `urn:chalkcut:dev-login` issuer로 `resolveVerifiedAccount`와 서비스 세션 발급을 거친다. 잘못된 회원 값은 400이고, 루프백이 아닌 연결은 404다.
+`npm test`의 개발용 로그인 시험은 Chromium(http)과 WebKit(임시 인증서의 https 프록시)으로 쿠키 저장과 등록을 확인하며, Playwright 브라우저와 `openssl`이 필요하다.
+
+### 회원용 클립 미디어
+
+같은 출처에서 `GET` 또는 `HEAD /api/clips/media?use=thumbnail&id=...`를 요청한다. `id`는 목록에서 받은 클립 ID를 URL 인코딩한 값이다.
+유효한 로그인 세션이 없으면 401이다. 인증 후 `id`와 `use`를 하나씩만 받으며, 누락·중복·추가 필드나 잘못된 용도는 400이다.
+썸네일만 저장되면 `thumbnail`만 허용한다. 원본까지 저장되면 `playback`과 `download`도 허용하며, 다운로드에만 첨부 파일 이름 `clip.mp4`를 붙인다.
+매 요청에서 회원과 저장 기록을 다시 확인한다. 타인·없는 클립·격리·요청한 용도 미준비·원본 저장 후 168시간 이상은 모두 404이며 저장소를 열지 않는다.
+
+`buildApi`에 주입하는 `openClipMedia(key)`는 접근이 확인된 키만 받아 크기 `size`와 양 끝 바이트를 포함하는 `read(start, end)`를 비동기로 돌려준다.
+전체 GET은 200, 단일 바이트 범위는 206, 잘못된 범위나 다중 범위는 416이다. HEAD는 바이트를 읽지 않고 전체 크기를 알린다.
+읽기 함수가 설정되지 않으면 접근 가능한 요청에만 503을 반환한다. DB 조회나 저장소 열기 실패는 500이다. 오류 본문은 비우고 모든 응답에 `Cache-Control: no-store`를 붙인다.
+`cd apps/api && npm test`는 격리 PostgreSQL과 루프백 HTTP에서 주소 재사용, 만료 경계, 용도별 바이트와 오류 응답을 확인한다. 실제 저장소에는 연결하지 않는다.
+
+### 엔진 전용 활성 마커 조회
+
+`buildApi`와 `buildRegistrationApi`는 `verifyEngineToken`을 주입할 때만 `EngineStickersModule`을 연결한다. [실행 서버](../checkin/server/README.md#엔진의-활성-마커-조회)는 엔진 전용 Bearer 토큰을 검증하고 성수점으로 암장을 고정한다.
+`GET /api/engine/active-stickers`는 인증한 암장의 `gym`, 서버 시계의 서울 날짜 `registeredOn`, 오름차순 정수 배열 `markerIds`만 반환한다.
+요청의 쿼리로 암장이나 시각을 바꿀 수 없다. QR 원문, 회원 정보, 발급 요청 ID는 보내지 않는다.
+
+발급과 등록의 암장·서울 날짜·QR이 같고 `owner_user_id`로 회원을 확인할 수 있어야 한다. 등록 시각이 발급 시각보다 이르거나 조회 시각보다 늦으면 제외한다. 등록 시각이 없는 행도 제외한다.
+활성 마커가 없으면 200과 빈 배열을 반환한다. 엔진 인증에 실패하면 401, DB 조회에 실패하면 500을 반환한다. 세 응답 모두 `Cache-Control: no-store`를 쓴다.
+`cd apps/api && npm test`는 격리 PostgreSQL과 루프백 HTTP에서 위 조건과 서울 자정 전후, 미설정 시 404, 엔진과 출력 장치의 권한 분리를 확인한다. 실제 장치와 운영 설정은 검증하지 않는다.
+이 목록은 촬영 시점의 소유자를 증명하지 않는다. 업로드 날짜나 조회 날짜로 소유자를 추정하지 않는다.
+
+### 엔진의 저장 완료 통지
+
+`buildApi`와 `buildRegistrationApi`는 `verifyClipWriter`와 `lookupClipStorage`를 모두 주입해야 [POST /api/engine/clip-receipts](engine-clip-receipts.ts)를 등록한다. 실행 서버에는 주입하지 않는다.
+쓰기 전용 검증기는 Bearer 토큰이 유효하면 `{ gym }`을, 그렇지 않으면 `undefined`를 반환한다. 마커 조회 자격, 출력 장치 자격과 회원 세션은 쓰기 권한을 주지 않는다.
+쿼리 없이 JSON 본문에 소문자 UUID v4인 `clipId`와 `part`(`thumbnail` 또는 `original`)만 한 번씩 보낸다. 서버가 인증한 암장과 두 값으로 [저장 사실](../clip-library/server/README.md)을 확인한다.
+인증 실패는 401, 입력 오류는 400, 객체 미확인·불일치는 409, 검증기·저장소·DB 장애는 500이다. 귀속 여부와 무관하게 수신 기록을 커밋한 뒤에만 204를 반환한다. 응답 본문은 비우고 `Cache-Control: no-store`를 적용한다.
+
+## E3A · 격리 시험의 스테이션 인증
+
+[인증 함수](nfc-checkin/station-authorization.ts)는 서버가 주입한 동기 함수로 현재 등록 목록을 읽는다. 운영자가 관리하는 목록은 배열이며 각 항목에는 소문자 UUIDv7인 `stationId`, `gymId`, `printerId`와 `tokenHash`만 둔다. 스테이션마다 독립적인 난수 32바이트를 소문자 16진수 64자로 표현한다. 이 ASCII 문자열의 SHA-256 해시를 소문자 16진수 64자로 저장한다. 토큰 원문을 목록이나 로그에 남기지 않는다.
+
+운영자는 항목을 추가해 등록하고, 같은 항목의 해시를 바꿔 교체하며, 항목을 삭제해 폐기한다. 목록을 한 번에 교체하면 다음 요청부터 반영된다. [기존 검증기](device-token.ts)로 단일 Bearer를 확인하고 일치하는 항목의 세 ID만 돌려준다. 요청에 담긴 ID나 직원 권한은 사용하지 않는다. 등록 목록을 읽을 수 없거나 항목 형식이 틀리거나 스테이션 ID 또는 해시가 중복되면 목록 전체를 거부한다. 모든 거부 결과는 `undefined`다.
+
+루트에서 `node_modules/.bin/tsc -p apps/api && node --test apps/api/.build/test/station-authorization.test.js`로 [합성 요청 시험](test/station-authorization.test.ts)을 실행한다. 격리 시험의 작업 인수와 시도 보고에서 사용한다. 관리·운영 경로에는 연결하지 않았다.
+
+## E3S · 격리 출력 작업 인수
+
+[인수 함수](nfc-checkin/station-job-claim.ts)는 격리 DB의 자동 커밋 풀과 E3A 등록 목록 제공자를 받는다. 제공자는 매 요청에서 만료 항목을 제외한다. 인증 실패는 `denied`, 전달할 작업이 없으면 `undefined`를 반환한다. 저장 오류는 호출자에게 전달한다. 공개 경로나 운영 서버에는 연결하지 않는다.
+
+- 서버가 합성 데이터만 있는 새 격리 DB에 [시험 전용 저장소](nfc-checkin/station-trial.sql)를 한 번 만들고 등록 암장 UUIDv7과 원장 암장 정수 키, 프린터와 암장, 합성 작업과 프린터별 순서를 명시한다. 요청 처리 중에는 이 설정을 고정한다. 제품 마이그레이션과 공유 DB에는 적용하지 않는다.
+- 인증된 프린터의 첫 작업만 검사한다. 등록 암장과 원장의 암장이 일치하고 발급이 유효해야 한다. 대응이 없거나 어긋나도 다음 작업으로 넘어가지 않는다. 중복 대응과 같은 순번은 설정할 때 거부한다.
+- 작업 인수와 프린터 보류를 한 행에 확정한 요청에만 작업 ID, 무늬와 사전 버전을 반환한다. 응답이 유실되거나 서버가 재시작해도 같은 저장소를 유지해야 한다. 원장은 읽기만 하며 인수 기록으로 출력 성공을 판정하지 않는다. 다음 회원의 접수 차단, 직원 확인과 보류 해제는 후속 범위다.
+
+루트의 `npm test -w @chalkcut/api`가 임시 PostgreSQL의 별도 DB에서 [합성 작업 시험](test/station-job-claim.test.ts)을 실행한다.
+
+## E3R · 격리 스테이션 시도 보고
+
+[시도 보고 함수](nfc-checkin/station-attempt.ts)는 인수와 같은 자동 커밋 풀과 등록 목록 제공자를 받는다. 호출할 때는 인증 헤더가 있는 요청과 작업 ID만 전달한다. 서버가 매번 현재 자격을 확인하고 소문자 UUIDv7 전체와 일치하는 작업 ID만 받는다. 자격을 교체하면 같은 스테이션은 새 자격으로 보고할 수 있다.
+
+- [격리 저장소](nfc-checkin/station-trial.sql)를 새 시험 DB에 준비한다. 인수할 때 등록 암장 ID와 원장의 정수 암장 키를 함께 저장한다. 이전 시험 DB의 인수 기록에서 두 값을 추정하거나 기존 보류를 지우지 않는다.
+- 보고 시에는 인수 기록의 작업·스테이션·프린터·암장과 현재 등록 및 작업 배정이 모두 일치해야 한다. 서버는 보고를 받을 때까지 작업 배정을 보존한다. 대응이 빠지거나 바뀌면 거부하고, 중복 대응은 설정 단계에서 차단한다.
+- 처음 저장하면 `recorded`, 자격이나 배정이 맞지 않거나 이미 기록했으면 `denied`를 반환한다. 저장 오류는 호출자에게 전달한다. [동시 보고와 응답 유실 시험](test/station-job-claim.test.ts)처럼 같은 DB를 유지해야 재시작 후에도 중복을 막을 수 있다.
+- `station_trial.attempts`에는 인수한 작업 ID만 남는다. 보고 유무로 전송 여부나 성공을 판정하지 않는다. 인수·프린터 보류와 제품 원장을 변경하지 않으며 공개 경로와 실제 장치는 연결하지 않았다.
+
+## E3H · 격리 스테이션 HTTPS
+
+[서버 팩터리](nfc-checkin/station-https.ts) `trialStationHttps(db, current, { key, cert })`는 격리 DB의 자동 커밋 풀, 만료 항목을 제외한 현재 등록 목록 제공자와 시험용 TLS 개인 키·인증서를 받는다. 반환한 서버는 호출자가 열고 닫는다. 공개 서버에는 연결하지 않는다.
+
+- `POST /trial/claim`은 [인수](#e3s--격리-출력-작업-인수)가 확정되면 200과 문자열 필드 `jobId`, `markerBits`, `dictionaryVersion`만 담은 JSON 객체를 반환한다. 전달할 작업이 없으면 빈 204를 반환한다.
+- `POST /trial/attempt/<작업 ID>`는 소문자 UUIDv7을 받는다. [시도 보고](#e3r--격리-스테이션-시도-보고)를 처음 저장하면 빈 204를 반환하고 중복 보고는 거부한다.
+- 본문은 비우고 `Content-Length`는 생략하거나 `0`으로 보낸다. 다른 메서드·경로, 쿼리, 본문과 분할 전송은 빈 400으로 거부한다. 두 경로 모두 `Authorization` 헤더 하나로만 Bearer 토큰을 받는다. 권한 거부는 빈 403, 저장 오류는 빈 500이다. 응답에는 `Cache-Control: no-store`를 적용한다.
+- 응답 유실이나 오류로 미전송을 확정하지 않는다. 자동 재시도·리디렉션·완료 판정·보류 해제는 하지 않는다. [루프백 시험](test/station-job-claim.test.ts)은 `npm test -w @chalkcut/api`에서 OpenSSL로 임시 인증서를 만들고 같은 격리 DB에 서버를 다시 연결해 보류를 확인한다.

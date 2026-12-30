@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ChalkCut · The Climb Seongsu</title>
+<link rel="stylesheet" href="tap.css">
+<script src="tap.js" defer></script>
+<main tabindex="-1">
+  <header><img src="../../../../apps/web/public/checkin/chalkcut-wordmark.svg" alt="ChalkCut">The Climb Seongsu</header>
+  <section id="step-C01" hidden>
+    <div class="photo"></div>
+    <h1>Sign in to check in.</h1>
+    <p>Already signed in elsewhere? Sign in here too.</p>
+    <strong id="notice" role="status"></strong>
+    <button id="google">Sign in with Google</button>
+  </section>
+  <section id="step-C02" hidden>
+    <h1 id="instruction">Tap here.</h1>
+    <div class="drawing station" role="img" aria-label="Unlocked phone next to the station’s NFC mark">
+      <svg viewBox="0 0 100 160" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+        <rect x="3" y="3" width="89" height="153" rx="14" fill="#0a0b09"/><path d="M39 13h17m-23 133h29"/>
+        <path d="M38 76V63a10 10 0 0 1 20 0"/><rect x="31" y="76" width="34" height="25" rx="4"/>
+      </svg><b>NFC</b>
+    </div>
+    <p>Hold your unlocked phone near the station’s NFC mark.</p><p>If a notification appears, open it.</p>
+  </section>
+  <section id="step-C03" hidden>
+    <div class="drawing printer"></div><h1 aria-live="polite">Printing your sticker…</h1>
+  </section>
+  <section id="step-C04" hidden>
+    <div class="photo"><img src="../../../../apps/web/public/checkin/frames/f05/look-2.webp" alt="A sticker on the back of a climber’s shirt"></div>
+    <h1>You’re checked in.</h1><p>Stick it on your back before you climb.</p>
+    <button id="clips">View clips</button>
+  </section>
+</main>
+<aside lang="ko" aria-label="시제품 조작">
+  <strong id="status"></strong><output id="destination"></output>
+  <div id="controls"></div>
+  <button id="reset">처음부터</button>
+</aside>
+</html>

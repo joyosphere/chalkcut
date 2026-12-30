@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ChalkCut · 성수 입구 시안</title>
+<link rel="stylesheet" href="entry.css">
+<main lang="en" tabindex="-1">
+  <header>
+    <img src="../../../../apps/web/public/checkin/chalkcut-wordmark.svg" alt="ChalkCut">
+    The Climb Seongsu
+  </header>
+  <section id="P01">
+    <div class="photo"><h1>Tap to<br>check in.</h1></div>
+    <div class="guide">
+      <div class="hold" role="img" aria-label="NFC mark at the station"><b>NFC</b></div>
+      <p>Unlock your phone and tap the NFC mark at the station.</p>
+    </div>
+    <div class="qr">
+      <svg viewBox="-4 -4 25 25" role="img" aria-label="QR placeholder">
+        <path fill="none" stroke="currentColor" d="M.5.5h6v6h-6zM10.5.5h6v6h-6zM.5 10.5h6v6h-6z"/>
+        <path d="M2 2h3v3H2zM12 2h3v3h-3zM2 12h3v3H2zM8 0h1v5H8zM0 8h4v1H0zM6 8h3v3H8V9H6zM11 8h2v2h-2zM15 8h2v4h-2zM8 13h2v4H8zM12 12h2v3h-2zM15 16h2v1h-2z"/>
+      </svg>
+      <p><strong>Sign in early or view your clips.</strong> This QR won’t print a sticker.</p>
+    </div>
+  </section>
+  <section id="K01" hidden>
+    <h1>Unlock your phone. <span>Tap here.</span></h1>
+    <div class="hold" role="img" aria-label="Hold your phone against this NFC mark"><b>NFC</b></div>
+    <p>If a notification appears, open it. On Android, choose a browser if prompted.</p>
+    <div id="help" tabindex="-1">
+      <strong>No response?</strong>
+      Check that your phone is unlocked and NFC is on. Move your phone closer to the mark.
+      Still nothing? Ask the front desk.
+    </div>
+  </section>
+</main>
+<aside aria-label="시안 조작">
+  <strong>시안 조작 · 실제 장치와 연결되지 않습니다.</strong>
+  <div id="poster">
+    <a tabindex="0" href="#K01">현장 표식 보기</a>
+    <button data-unit="H01">QR · 사전 로그인</button>
+    <button data-unit="L02">QR · 내 영상 보기</button>
+  </div>
+  <div id="station" hidden>
+    <a tabindex="0" href="#P01">포스터 보기</a>
+    <button id="miss">태그 무반응</button>
+    <button data-unit="C01">태그 · 로그인 필요</button>
+    <button data-unit="C03">태그 · 로그인 상태</button>
+  </div>
+  <output></output>
+</aside>
+<script>
+  const get = selector => document.querySelector(selector);
+  function show() {
+    const station = location.hash === '#K01';
+    get('#P01').hidden = get('#poster').hidden = station;
+    get('#K01').hidden = get('#station').hidden = !station;
+    get('output').textContent = '';
+  }
+  show();
+  window.addEventListener('hashchange', () => {
+    show();
+    get('main').focus();
+    window.scrollTo(0, 0);
+  });
+  get('#miss').onclick = () => {
+    get('output').textContent = 'K01 · 반응이 없어 현장 표식에 머뭅니다.';
+    get('#help').focus();
+  };
+  for (const button of document.querySelectorAll('[data-unit]')) {
+    button.onclick = () => {
+      const unit = button.dataset.unit;
+      get('output').textContent = '대역 목적지: ' + unit + ' · ' + button.textContent;
+      window.dispatchEvent(new CustomEvent('nfc:go', { detail: { unit } }));
+    };
+  }
+</script>
+</html>

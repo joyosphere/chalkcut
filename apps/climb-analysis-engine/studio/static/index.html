@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>ChalkCut — Field Studio</title>
+  <link rel="icon" href="/static/brand/chalkcut-wordmark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/review.css"><script src="/static/review-timeline.js" defer></script><script src="/static/app.js" defer></script>
+</head>
+<body>
+  <svg class="icon-definitions" aria-hidden="true"><defs>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 7v5h-5M19.4 12a7.5 7.5 0 1 0-1.8 5.3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m9 5 11 7-11 7Z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6Z"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="13" rx="2"/><path d="m16 10 5-3v11l-5-3"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+  </defs></svg>
+  <header class="app-header">
+    <a class="wordmark" href="/" aria-label="ChalkCut Field Studio"><img src="/static/brand/chalkcut-wordmark.svg" alt="ChalkCut" width="200" height="20"></a>
+    <div class="app-title"><span class="studio-display">Field Studio</span> <span class="local-tag">LOCAL ONLY</span></div>
+    <div class="connection" id="connection" role="status"><span class="signal"></span><span id="connection-text">Connecting</span></div>
+  </header>
+  <main class="studio">
+    <section class="workpane live-pane" aria-labelledby="live-heading">
+      <div class="pane-heading"><h1 id="live-heading">Live camera</h1><span id="live-status" class="status-label">NOT STARTED</span></div>
+      <form class="camera-toolbar" id="camera-form">
+        <label class="camera-field"><span class="sr-only">Camera source</span><select id="camera-select"><option value="">Looking for cameras…</option></select></label>
+        <button id="camera-refresh" class="icon-button" type="button" aria-label="Refresh camera sources"><svg><use href="#i-refresh"/></svg></button>
+        <label class="rotation-field"><span class="sr-only">Rotate camera image</span><select id="rotation"><option value="0">0°</option><option value="90">90°</option><option value="180">180°</option><option value="270">270°</option></select></label>
+        <button id="camera-start" class="button primary" type="submit" disabled><svg><use href="#i-play"/></svg>Start</button>
+        <button id="camera-stop" class="button stop" type="button" hidden><svg><use href="#i-stop"/></svg>Stop</button>
+      </form>
+      <div class="camera-options"><label><input id="require-4k" type="checkbox" checked>Require 4K input</label><span class="technical-note" id="camera-profile"></span><label class="marker-config">Sticker IDs <input id="marker-ids" type="text" inputmode="numeric" placeholder="e.g. 07, 12" aria-label="Allowed sticker IDs from 0 to 49, comma separated"></label></div>
+      <p class="save-policy">A sticker match does not confirm member ownership. Live preview continues without saving clips.</p>
+      <div class="live-stage" id="live-stage">
+        <img id="live-image" alt="Live camera with person, joint, sticker and mat-boundary overlays" hidden>
+        <div class="stage-empty" id="live-empty"><svg class="empty-icon"><use href="#i-camera"/></svg><h2 id="live-empty-title">Connect your camera.</h2><p id="live-empty-copy">Choose a camera, then start.</p><button type="button" class="text-button" id="retry-hd" hidden>Use 1080p &amp; start ↗</button><span id="live-permission-note" class="technical-note">Camera access starts only when you choose Start.</span></div>
+        <div class="live-hud" id="live-hud" hidden><span class="live-indicator">LIVE</span><span id="live-dimensions">—</span><span id="live-clock">—</span></div>
+      </div>
+      <div class="live-readout"><span class="state-indicator" id="live-state">Awaiting input</span><span id="live-feet">LEFT — &nbsp; RIGHT —</span></div>
+      <p class="pane-note" id="live-detail">Connect your iPhone to your Mac. Keep the wall and mat in frame.</p>
+    </section>
+    <section class="workpane review-pane" aria-labelledby="review-heading">
+      <div class="pane-heading"><h2 id="review-heading">Clip review</h2><span class="status-label" id="review-status">INDEPENDENT PLAYBACK</span></div>
+      <div class="review-toolbar"><div class="clip-identity"><strong id="clip-name">No clip selected</strong><span id="clip-meta">Choose a clip from the strip below.</span></div><div class="segmented" aria-label="Playback version"><button id="view-overlay" type="button" aria-pressed="true" disabled>Overlay</button><button id="view-clean" type="button" aria-pressed="false" disabled>Clean</button></div></div>
+      <div class="review-content" id="review-content">
+        <div class="replay-stage" id="replay-stage"><video id="replay-video" playsinline muted preload="metadata" controls hidden></video><div id="review-overlay-hud" class="review-overlay-hud" aria-label="Measured frame summary" hidden><div class="review-hud-heading"><strong id="review-hud-state"></strong><span id="review-hud-time"></span></div><div id="review-hud-feet"></div><div id="review-hud-evidence"></div></div><div class="stage-empty" id="review-empty"><span class="empty-frame"><svg><use href="#i-play"/></svg></span><h2>Select a clip.</h2><p>Choose a climb from the filmstrip.<br>Live capture continues during review.</p></div><div id="video-error" class="video-error" hidden></div></div>
+        <aside class="telemetry" aria-label="Frame analysis"><div class="telemetry-heading"><h3>Frame analysis</h3><span class="mono" id="frame-time">—</span></div><div class="decision" id="review-state">Awaiting clip</div><p class="decision-hint" id="decision-hint">Playback and frame evidence are linked to the same timeline.</p><dl class="measurements"><div><dt>Left foot</dt><dd id="left-foot">—</dd></div><div><dt>Right foot</dt><dd id="right-foot">—</dd></div><div><dt>Frame vote</dt><dd id="frame-vote">—</dd></div><div><dt>Person</dt><dd id="person-value">—</dd></div><div><dt>Mat line</dt><dd id="mat-value">—</dd></div><div><dt>Sticker</dt><dd id="marker-value">—</dd></div></dl><div class="evidence-detail" id="evidence-detail"></div><section class="cut-summary" id="cut-summary" aria-label="Post-analysis cut timing" hidden></section><div class="ownership-note" id="ownership-note">Local analysis. No footage is shared.</div></aside>
+      </div>
+      <div class="transport" id="transport"><button id="replay-toggle" class="icon-button" type="button" aria-label="Play clip" disabled><svg><use href="#i-play"/></svg></button><span class="playback-time mono" id="playback-time">0:00 / 0:00</span><div class="review-timeline"><div id="state-segments" class="state-segments" aria-hidden="true"></div><input id="scrubber" type="range" min="0" max="1" step="0.01" value="0" aria-label="Clip playback position" aria-describedby="timeline-help" disabled></div><select id="playback-speed" aria-label="Playback speed" disabled><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select><button id="fullscreen" class="icon-button" type="button" aria-label="Full screen clip" disabled><svg><use href="#i-expand"/></svg></button></div>
+      <div class="review-state-legend" aria-label="Measured state timeline"><span data-state-key="CLIMBING"><i aria-hidden="true"></i>Climbing</span><span data-state-key="ON_THE_MAT"><i aria-hidden="true"></i>On mat</span><span data-state-key="TRANSITION"><i aria-hidden="true"></i>Transition</span><span data-state-key="UNKNOWN"><i aria-hidden="true"></i>Unknown</span><span class="unmeasured"><i aria-hidden="true"></i>No evidence</span><div class="overlay-legend" id="overlay-legend" role="group" aria-label="Overlay colors"><span data-overlay-key="mat"><i aria-hidden="true"></i>Mat line</span><span data-overlay-key="person"><i aria-hidden="true"></i>Person</span><span data-overlay-key="left"><i aria-hidden="true"></i>Left joints</span><span data-overlay-key="right"><i aria-hidden="true"></i>Right joints</span></div></div><span id="timeline-help" class="sr-only">Colors show measured states. Hatched gaps have no frame evidence. Left and right arrows move to adjacent measured frames; Home and End go to the clip limits.</span>
+      <div class="review-footer"><span id="trace-status">Frame evidence will appear when a clip is selected.</span><a id="open-video" target="_blank" rel="noopener" hidden>Open video ↗</a></div>
+    </section>
+    <section class="filmstrip-section" aria-labelledby="filmstrip-heading"><div class="filmstrip-heading"><div><h2 id="filmstrip-heading">Clips <span id="clip-count">00</span></h2><span class="filmstrip-note">Saved to this Mac</span></div><div id="jobs" class="jobs" aria-live="polite"></div><div class="strip-actions"><button class="icon-button" id="strip-prev" aria-label="Scroll to newer clips" type="button"><svg><use href="#i-back"/></svg></button><button class="icon-button" id="strip-next" aria-label="Scroll to older clips" type="button"><svg><use href="#i-next"/></svg></button></div></div><div class="filmstrip" id="filmstrip"><div class="strip-empty" id="strip-empty"><span>No local clips.</span></div></div></section>
+  </main>
+  <footer class="system-footer"><span id="system-message" role="status">Checking local engine…</span><span>Live capture <span aria-hidden="true">/</span> Independent review</span></footer>
+  <div class="error-notice" id="error-notice" role="alert" hidden><p id="error-message"></p><button class="icon-button" id="dismiss-error" aria-label="Dismiss error" type="button"><svg><use href="#i-close"/></svg></button></div>
+</body></html>

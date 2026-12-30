@@ -1,0 +1,65 @@
+@font-face { font-family:Bodoni; src:url("../../../../apps/web/public/checkin/fonts/bodoni-moda.ttf"); font-weight:400 900 }
+@font-face { font-family:Space; src:url("../../../../apps/web/public/checkin/fonts/spacegrotesk.ttf"); font-weight:400 700 }
+:root { --ink:#0a0b09; --lime:#d4ff27; --inset:min(5.8vw,42px) }
+* { box-sizing:border-box }
+body, p, h1 { margin:0 }
+body { background:var(--ink); color:#fafbf7; overflow-wrap:anywhere }
+main, aside {
+  padding-left:env(safe-area-inset-left);
+  padding-right:env(safe-area-inset-right);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+main { font:500 clamp(1rem,4.6vw,1.4rem)/1.4 Space,sans-serif; container-type:inline-size; outline:none }
+header, .guide, .qr { display:flex; align-items:center; gap:4%; padding-inline:var(--inset) }
+header {
+  justify-content:space-between; flex-wrap:wrap; gap:8px; font-size:.85em;
+  padding-block:max(16px,env(safe-area-inset-top)) 16px;
+}
+header img { width:min(112px,100%); height:auto }
+section { scroll-margin-top:100svh }
+h1 { font:550 clamp(2rem,15cqw,6rem)/.98 Bodoni,serif; letter-spacing:-.028em }
+.photo {
+  display:flex; align-items:end; position:relative; isolation:isolate;
+  min-height:clamp(250px,49svh,680px); padding:var(--inset);
+}
+.photo::before {
+  content:""; position:absolute; inset:0; z-index:-1; filter:grayscale(1);
+  background:linear-gradient(transparent 35%,#000c),url("../../../../apps/web/public/checkin/frames/rear/action-3.webp") center 36%/cover;
+}
+.guide { padding-block:1rem; gap:7% }
+.guide p, .qr p, #K01 p, #help { max-width:36ch; text-wrap:pretty }
+.hold {
+  position:relative; flex:none; width:min(31%,160px); aspect-ratio:1;
+  background:url("../hold.svg") center/contain no-repeat;
+}
+.hold b {
+  position:absolute; bottom:10%; left:0; rotate:-9deg; padding:.1em .55em;
+  color:var(--ink); background:var(--lime); font-size:min(4.8cqw,1.5rem);
+  clip-path:polygon(1% 0,99% 0,100% 13%,98% 23%,100% 42%,99% 63%,100% 77%,99% 100%,0 100%,1% 68%,0 46%,2% 19%);
+}
+.qr { background:var(--lime); color:var(--ink); padding:1rem var(--inset) 1rem 2%; font-size:.9em }
+.qr svg { width:min(34%,148px); flex:none }
+strong { display:block; font-size:1.1em }
+#K01 { padding:var(--inset); text-align:center }
+#K01 h1 { line-height:1.08; text-wrap:balance; font-size:clamp(1.75rem,13cqw,5.5rem) }
+#K01 span, #help strong { color:var(--lime); display:block }
+#K01 .hold { width:min(68%,350px); margin:auto }
+#K01 b { font-size:min(9cqw,2.6rem) }
+#K01 p { margin:auto }
+#help { border-top:1px solid #52564b; padding-block:1em; margin:1em auto 0; font-size:.92em; outline:none }
+#help:focus strong { text-decoration:underline; text-underline-offset:4px }
+aside { background:#f2f1eb; color:#161713; font:1rem/1.5 system-ui,sans-serif; word-break:keep-all }
+aside > * { margin-inline:var(--inset); padding-block:1rem }
+aside > div:not([hidden]) { display:flex; gap:8px; flex-wrap:wrap; border-top:1px dashed #52564b }
+a, button {
+  display:block; background:transparent; font:inherit; text-decoration:none; color:inherit;
+  padding:.6em; min-height:44px; border:1px solid; cursor:pointer; overflow-wrap:anywhere;
+}
+:is(a,button):hover { background:white }
+:is(a,button):focus-visible { outline:none; text-decoration:underline 2px; text-underline-offset:4px; color:var(--lime); background:var(--ink) }
+output:not(:empty) { display:block; padding-top:0 }
+@container (width < 260px) {
+  .guide, .qr { flex-direction:column; gap:1em; padding-inline:var(--inset) }
+  .guide .hold, .qr svg { width:68% }
+  .hold b, #K01 b { font-size:min(9cqw,.875rem); white-space:nowrap }
+}

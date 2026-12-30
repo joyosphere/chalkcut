@@ -1,0 +1,7 @@
+{
+  "name": "@chalkcut/web", "private": true, "type": "module",
+  "volta": { "extends": "../../package.json" },
+  "scripts": { "build": "vite build --manifest" },
+  "dependencies": { "@chalkcut/ui": "*", "preact": "11.2.0", "jsqr": "1.4.0" },
+  "devDependencies": { "vite": "8.4.1", "@vanilla-extract/vite-plugin": "5.2.6" }
+}

@@ -1,0 +1,6 @@
+language js
+
+or { JsStringLiteralExpression(), JsTemplateExpression() } as $s where {
+  $s <: r"[\x27\"`]var\(--.*",
+  register_diagnostic(span=$s, message="Hand-written var() string. Reference a contract token instead.", severity="error")
+}

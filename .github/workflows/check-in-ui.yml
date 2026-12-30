@@ -1,0 +1,71 @@
+name: Check-in UI
+on:
+  pull_request:
+    paths:
+      - 'apps/checkin/**'
+      - 'apps/clip-library/**'
+      - 'apps/web/**'
+      - 'apps/api/**'
+      - 'packages/**'
+      - 'scripts/**'
+      - 'rules/**'
+      - '.gitignore'
+      - 'package*.json'
+      - 'biome.json'
+      - '.github/workflows/check-in-ui.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 26.15.1
+      - run: npm ci --include=optional
+      - run: npm run typecheck:ui && npm run typecheck:clip-library-tests && npm run lint:ui && npm run build:ui
+      - run: npx --no-install playwright install --with-deps chromium webkit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+      - name: Generate references from the PR base on this runner
+        shell: bash
+        run: |
+          if test -f baseline/packages/ui/vitest.config.ts; then
+            (cd baseline && npm ci --include=optional && npx --no-install playwright install --with-deps chromium webkit && npm run test:ui -- --update)
+            cp -R baseline/packages/ui/tests/.ui-screenshots packages/ui/tests/
+          else
+            # Bootstrap only: no UI existed on the base of the foundation PR.
+            npm run test:ui -- --update
+          fi
+      - run: npm run test:ui
+      - run: node --test scripts/checkin-entry.test.mjs scripts/checkin-sticker.test.mjs
+      - name: Open View clips from the production check-in server
+        run: npx --no-install tsc -p apps/checkin/test/tsconfig.json && node --test apps/checkin/test/view-clips.test.ts
+      - run: npm run typecheck:clip-uploads
+      - name: Run compiled clip-upload tests
+        run: npm run test:clip-uploads
+      - run: node --test apps/clip-library/test/clip-library.test.ts
+        env:
+          U3_CAPTURE_DIR: .vitest/attachments/clip-library
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ui-pixels-${{ matrix.os }}
+          include-hidden-files: true
+          path: |
+            packages/ui/tests/.ui-screenshots
+            .vitest/attachments
