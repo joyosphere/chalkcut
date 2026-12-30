@@ -83,6 +83,7 @@
 - [런타임 버전 검사](../scripts/harness/runtime.test.mjs)는 루트 `volta`를 기준으로 API의 `engines`, Dockerfile의 각 단계, 워크플로의 `setup-node`, `docs/` 밖의 README에 적은 Node.js 버전을 대조한다. 날짜 이력과 펌웨어의 `T17.md`는 당시 실행한 버전의 기록이므로 읽지 않는다. `packageManager`와 README의 npm 버전이 같은지, 루트에 `volta.npm`이 없는지, 하위 `package.json`이 루트를 이어받는지도 확인한다. 최신 버전인지 조회하지 않으며 실제 설치된 버전도 확인하지 않는다.
 - [엔진 워크플로](../.github/workflows/engine-unit.yml)는 PR이 엔진 폴더나 이 워크플로 파일을 바꾸면 이름을 적은 시험 파일 네 개를 [실행기](../apps/climb-analysis-engine/tests/run_suites.py)로 실행한다. 건너뛴 시험이 있으면 이름과 이유를 출력하고 작업을 실패시킨다. 이름을 적은 파일을 Git이 추적하지 않거나, ONNX를 불러오지 못하거나, 실행한 시험이 없어도 실패한다. [실행기의 시험](../apps/climb-analysis-engine/tests/test_run_suites.py)은 임시 저장소에서 이 규칙을 확인하며 GitHub와 엔진 패키지가 없어도 실행된다.
   - CI에서 실행할 수 없는 시험은 실행기의 `--allow-skip`에 전체 이름을 적어 하나씩 허용하고, 같은 변경에서 이 항목에 이름과 이유를 적는다. 지금 허용한 시험은 없다.
+  - 작업은 엔진을 쓰는 맥북과 같은 arm64의 Ubuntu에서 실행한다. x86-64에서는 FFmpeg가 색을 바꿀 때 반올림이 달라서, 저장한 클립의 밝기를 원본과 비교하는 시험이 허용 오차를 1만큼 넘는다. x86-64에서의 동작은 확인하지 않는다.
   - Python 패키지의 버전은 [엔진 시험의 패키지 목록](../apps/climb-analysis-engine/requirements-engine-tests.txt)에 고정한다. FFmpeg는 실행 환경의 패키지 관리자로 설치하므로 버전을 고정하지 않고 작업 로그에 출력한다.
   - 로컬에서는 가상 환경에 패키지 목록을 설치하고 `ffmpeg`와 `ffprobe`가 `PATH`에 있는지 확인한 뒤 `apps/climb-analysis-engine/tests`에서 워크플로의 마지막 명령을 실행한다. 제한 시간이 있는 시험은 컴퓨터의 부하가 높으면 실패할 수 있으므로 다른 무거운 작업과 함께 실행하지 않는다.
   - 워크플로에 이름이 없는 나머지 엔진 시험 파일은 CI가 실행하지 않는다. 관련 코드를 바꾸면 직접 실행한다.
