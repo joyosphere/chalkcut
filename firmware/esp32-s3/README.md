@@ -280,3 +280,28 @@ node label.mjs 76 "$out/label.h" chalkcut_e2v
 cc -std=c11 -Wall -Wextra -Werror -Imain -I"$out" main/station_job.c test/job/host.c -o "$out/job"
 "$out/job"
 ```
+
+## 프린터 응답 해석
+
+[응답 모듈](main/station_reply.h)은 [라벨 생성기](label.mjs)가 요청한 `^HV`의 작업 ID와 `~HS`의 상태 세 줄을 구분한다. 기존 앱이나 빌드 목록에는 연결하지 않았다.
+
+1. 관측을 시작할 때 `StationReplyParser`를 한 번 0으로 초기화한다. 한 번의 IN 전송에 속한 모든 바이트에 같은 전송 번호를 붙여 순서대로 `station_reply_byte`에 넣는다. 다음 전송에서는 번호만 올리고 같은 상태를 쓴다. 반환값이 참이면 응답 한 건을 처리하고 같은 전송에 남은 바이트도 읽는다. ID는 다음 호출 전까지 유효하므로 길이만큼만 읽는다. 작업 ID 비교는 [판정 모듈](#e3o-출력-후-상태-판정)이 맡는다.
+2. `first`와 `last`는 첫 바이트와 마지막 바이트가 들어온 전송 번호다. 호출자가 수신 시각과 조회 기록을 대조해 `at_us`와 `query_us`를 채운다. 조회 전에 시작한 응답은 그 조회의 근거가 될 수 없다. 조회 후에 시작해도 도착 순서만으로 출처를 확정할 수 없으며 어느 조회에 대한 응답인지 입증하지 못하면 `OBS_MALFORMED`로 전달한다.
+3. 관측을 끝낼 때만 `station_reply_end`를 호출한다. 미완성 응답이 있으면 형식 오류를 한 번 보고한다. 형식 오류 뒤에는 같은 상태에서 어떤 응답도 더 나오지 않는다. 무응답과 10초 기한은 호출자가 처리한다.
+
+[Zebra ZPL 가이드 233~236쪽](https://www.zebra.com/content/dam/support-dam/en/documentation/unrestricted/guide/software/zpl-zbi2-pg-en.pdf#page=233)의 형식대로 각 줄의 시작과 끝, 필드 폭과 값을 검사한다. 36·36·10바이트가 모두 맞아야 상태를 판정한다. 용지 없음, 일시 정지, 버퍼 가득 참, 통신 진단, RAM 손상, 저온·고온, 헤드 열림, 리본 없음 중 하나라도 있으면 오류다. 오류가 없고 수신 버퍼에 남은 서식, 일부만 받은 서식, 대기 중인 라벨 또는 배치의 잔여 라벨이 있으면 대기로 분류한다. 둘 다 없을 때만 `OBS_HS_CLEAN`을 반환한다.
+
+235쪽의 기능 설정 지원 기종에 ZD421이 없다. 통신 진단은 첫 줄의 `g`와 둘째 줄의 `mmm` 중 5번 비트 어느 쪽에 표시돼도 오류로 처리한다. 실제 ZD421의 상태 응답 원문은 아직 기록하지 않았다. [실물 시험](T17.md#프린터-응답-해석)에서 `~HS` 응답 한 건의 원문을 확보해 가이드와 대조하기 전에는 정상 판정을 출력 근거로 쓰지 않는다.
+
+이 디렉터리에서 [호스트 시험](test/reply/host.c)을 실행한다. 마지막 명령은 ESP-IDF 환경에서 모듈만 컴파일한다.
+
+```sh
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -Imain main/station_reply.c test/reply/host.c -o "$out/reply"
+"$out/reply"
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain main/station_reply.c test/reply/host.c -o "$out/reply"
+"$out/reply"
+out=$(mktemp -d)
+xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station_reply.c -o "$out/station_reply.o"
+```
