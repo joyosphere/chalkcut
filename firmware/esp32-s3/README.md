@@ -255,6 +255,8 @@ xtensa-esp32s3-elf-gcc -std=c11 -Wall -Wextra -Werror -Imain -c main/station_obs
 
 발급 원장의 [`marker_bits`](../../packages/db/README.md#0010-격리-원장의-무늬-재사용-제한)는 칸을 읽는 순서가 같지만 검은 칸을 0, 흰 칸을 1로 쓴다. [인수 응답](../../apps/api/README.md#e3s--격리-출력-작업-인수)의 `markerBits`는 원장의 값을 그대로 전달한다. 이 함수는 반대로 `1`을 검정으로 그린다. 원장의 값을 이 함수에 넘기는 통합 경계에서 36자의 0과 1을 한 번만 서로 바꾼다. 함수와 원장은 각자의 규약을 유지하며 저장된 값은 변환하지 않는다. 원장의 6×6 무늬도 0과 1로 된 36자여서 함수는 변환의 누락이나 중복을 검출하지 못하고, 테두리 안쪽의 흑백이 모두 뒤바뀐 마커를 정상 길이로 돌려준다. 변환 코드는 아직 없으며 통합 작업에서 추가한다.
 
+2026-12-30 추가 · [D49](../../docs/history/decisions.md#2026-12-30)에 따라 [라벨 조립 함수](main/station_label.c)에 통합 경계의 변환을 구현했다. 호출자가 미리 변환하면 흑백이 뒤바뀐다.
+
 `station_raster`는 성공하면 호출자 버퍼에 `^FO`부터 `^FS`까지 마커 한 개만 쓰고 `STATION_RASTER_SIZE`(1,847바이트)를 반환한다. 널 문자를 붙이지 않는다. 입력과 출력이 겹쳐도 된다. 널 포인터, 잘못된 길이·문자 또는 용량 부족이면 0을 반환하고 버퍼를 바꾸지 않는다. 실패하면 이전 내용도 사용하지 않는다. 사전 선택, 라벨 조립과 전송은 포함하지 않으며 앱에 연결하지 않았다.
 
 이 디렉터리에서 [호스트 시험](test/raster/raster.test.mjs)을 실행한다. [체크인 서버의 기존 견본](../../apps/checkin/server/src/render-trial-label-zpl.ts)은 오프라인 대조에만 쓴다.
@@ -271,6 +273,7 @@ RASTER_HOST="$out/raster" node --test test/raster/raster.test.mjs
 
 - `TRIAL_BODY`의 명시된 길이 안에서 [격리 서버](../../apps/api/nfc-checkin/station-job-claim.ts)의 세 문자열을 순서와 관계없이 한 번씩만 읽는다. JSON 공백 외에 추가 데이터나 이스케이프를 허용하지 않는다. 작업 ID는 소문자 UUIDv7, 사전 버전은 영문·숫자·점·밑줄·하이픈으로 구성된 빈 문자열이 아닌 값이어야 한다.
 - 무늬는 정사각형을 이루는 0과 1이고 사전 버전과 함께 목록의 한 항목과 일치해야 한다. 76mm 합성 견본은 테두리를 제외한 6×6을 행 순서로 읽고 검정은 1로 표시한다. 비트를 변환하지 않는다. [원장 설명](../../packages/db/README.md)은 검정을 0으로 표기하므로 통합 전에 합성 입력과 렌더러의 기준을 대조한다. 시험 문자열로 사전을 선택하지 않는다.
+- [D49](../../docs/history/decisions.md#2026-12-30)에 따라 합성 입력과 렌더러를 대조했다. 검정이 1인 입력은 검증 함수만 따로 시험하던 견본이다. 조립할 작업의 신뢰 목록과 응답은 모두 원장 기준(검정 0)으로 검증하고, 검증이 끝난 뒤에만 조립 함수가 변환한다.
 
 이 디렉터리에서 [호스트 시험](test/job/host.c)을 실행한다. 기존 앱과 빌드 목록에는 연결하지 않았다.
 
@@ -305,3 +308,22 @@ cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-rec
 out=$(mktemp -d)
 xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station_reply.c -o "$out/station_reply.o"
 ```
+
+## 76mm 합성 라벨 조립
+
+[조립 함수](main/station_label.h)에는 `station_job_decode`가 검증한 작업을 전달한다. 작업, 바이트 버퍼와 `StationPayload`는 서로 겹치지 않게 준비한다. 소문자 UUIDv7, 행 순서로 쓴 이진 문자 36개와 버퍼 용량을 확인한다. 사전 버전과 무늬의 대조는 인수 검증에서 끝난다.
+
+성공하면 버퍼에 널 문자 없이 `STATION_LABEL_SIZE`(4,635바이트)를 쓰고 그 길이를 반환한다. 결과에는 동일한 작업 ID와 버퍼의 시작 주소, 길이가 들어간다. 결과를 쓰는 동안 버퍼를 유지하고 내용을 바꾸지 않는다. 실패하면 0을 반환하고 두 출력 모두 보존한다. 실패한 호출의 이전 결과를 전송하지 않는다.
+
+[생성기](label-template.mjs)는 [응답용 견본](label.mjs)의 76mm 헤더에서 마커와 작업 ID를 제외한 세 부분을 추출한다. 합성 주소 첫 줄은 작업 ID 36자를 담은 `^FN1`이고 같은 값을 `^HV`로 요청한다. 둘째 줄은 `@`, 소문자 b 23개와 `.example.com`이다. 회원 정보는 사용하지 않는다.
+
+이 디렉터리에서 [호스트 시험](test/label/run.sh)을 실행한다. 생성한 헤더는 임시 디렉터리에만 둔다. 마지막 명령은 교차 컴파일러를 준비한 셸에서 실행한다.
+
+```sh
+out=$(mktemp -d)
+sh test/label/run.sh "$out"
+sh test/label/run.sh "$(mktemp -d)" -fsanitize=address,undefined -fno-sanitize-recover=all
+xtensa-esp32s3-elf-gcc -std=c11 -Wall -Wextra -Werror -Os -Imain -I"$out" -c main/station_label.c -o "$out/station_label.o"
+```
+
+[비교 시험](test/label/label.test.mjs)은 원장 비트에 대응하는 검정과 흰색 칸을 별도로 명시한다. 임시 사본에서 [서버 렌더러](../../apps/checkin/server/src/render-trial-label-zpl.ts)의 견본과 응답용 작업 ID만 교체하고 가져오기 경로를 조정한다. 기대값은 생성기나 펌웨어를 거치지 않는다. 앱 빌드, 전송과 USB에는 아직 연결하지 않았다.
