@@ -43,8 +43,11 @@ function publish(value: string | null) {
 tabs.onmessage = ({ data }: MessageEvent<Written | string | null>) => {
   // A tab on the bundle before this one sends only its in-memory marker.
   const earlier = typeof data === 'string' || !data
-  heard = earlier ? undefined : data
-  if (!pending) fallback = earlier ? data : data.fallback
+  // While this tab signs out, its own write is newer than anything another tab says.
+  if (!pending) {
+    heard = earlier ? undefined : data
+    fallback = earlier ? data : data.fallback
+  }
   tabs.dispatchEvent(new Event('change'))
 }
 

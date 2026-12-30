@@ -1543,6 +1543,34 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     assert.deepEqual((await page.context().cookies()).filter(item => item.name === 'chalkcut-sign-out'), [])
   })
 
+  // Tab messages a tab sends wait here until the test lets them go.
+  async function lateMessages(tab: import('playwright').Page) {
+    const held = await tab.evaluateHandle(() => {
+      const send = BroadcastChannel.prototype.postMessage, waiting: (() => void)[] = []
+      BroadcastChannel.prototype.postMessage = function (message) { waiting.push(() => send.call(this, message)) }
+      return { deliver() { BroadcastChannel.prototype.postMessage = send; for (const go of waiting.splice(0)) go() } }
+    })
+    return () => held.evaluate(h => h.deliver())
+  }
+
+  for (const order of ['before hearing each other', 'at the same moment']) test(`${engine} C9b: two tabs that sign out ${order} leave no marker behind`, async t => {
+    const { page, other, release } = await logoutTabs(t, 'available')
+    if (order === 'at the same moment') {
+      // Each tab presses its own button at one agreed time, with no test step between the two presses.
+      const at = Date.now() + 300
+      await Promise.all([page, other].map(tab => tab.getByRole('button', signOut).evaluate((button, at) => new Promise<void>(pressed => {
+        setTimeout(() => { (button as HTMLElement).click(); pressed() }, at - Date.now())
+      }), at)))
+    } else {
+      const deliver = [await lateMessages(page), await lateMessages(other)]
+      for (const tab of [page, other]) await tab.getByRole('button', signOut).click()
+      for (const send of deliver) await send()
+    }
+    release()
+    for (const tab of [page, other]) await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+    assert.deepEqual((await page.context().cookies()).filter(item => item.name === 'chalkcut-sign-out'), [])
+  })
+
   // The bundle before this one sent only its in-memory marker: nothing when its cookie write worked.
   for (const kept of ['cookie', 'memory']) test(`${engine} C9b: a tab hides clips when a tab on the earlier bundle starts sign-out (marker in ${kept})`, async t => {
     const { page, other } = await logoutTabs(t, 'available')
