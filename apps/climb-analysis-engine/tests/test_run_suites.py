@@ -75,6 +75,7 @@ class RunSuitesTests(unittest.TestCase):
         code, log = self.run_suites("test_sample.py")
         self.assertNotEqual(code, 0, log)
         self.assertIn("No tracked engine unit tests ran", log)
+        self.assertIn("No tests: test_sample.py\n", log)
 
     def test_file_without_tests_fails_and_is_named_beside_a_passing_file(self):
         self.write("test_sample.py", PASSING)
