@@ -101,11 +101,11 @@ NFC 현장 접수와 새 마커 판독은 아직 구현·검증하지 않았다.
 - E6-1은 `2485381`에서 시작한 `feat/clip-feed-state`에서 목록을 주입해 카드 갱신과 조회 실패 후 재시도를 검증했다. [E6-2](history/2026-12-19.md)에서 실제 회원 목록을 연결했다. 탭을 떠나면 영상과 선택을 지우고 복귀하거나 세션이 만료되면 로그인을 다시 확인한다. 로컬에서 검증했으며 배포하지 않았다.
 - [C9b](history/2026-12-19.md)는 `feat/clip-device-logout`에서 로컬 검증했다. Sign out을 누르면 영상과 준비한 파일을 지우고, 종료를 확인하지 못한 경우 재시도를 안내한다. 두 탭에서 동시에 로그아웃하거나 한 탭이 완료 통지를 놓쳐도 새 로그인에 영향을 주지 않는지 확인했다. 운영 로그인(A3)은 검증하지 않았다.
 - [D5](history/2026-12-19.md)는 `fix/clip-recovery-accessibility`에서 로컬 검증했다. 목록이나 재생 연결이 끊기면 재시도를 안내하고 공유 취소와 저장 실패를 구별한다. 키보드 초점은 원래 동작이나 목록으로 돌아간다. VoiceOver·TalkBack의 실제 낭독은 확인하지 않았다.
-- CI는 [표준 러너가 무료인](https://docs.github.com/en/billing/concepts/product-billing/github-actions) 공개 저장소에서 실행하며 워크플로에는 [비밀과 AWS 권한을 두지 않는다](harness.md#공개-워크플로-정책). 네 워크플로가 첫 푸시와 첫 PR [#1](https://github.com/joyosphere/chalkcut/pull/1)에서 [처음 실행돼 통과했다](#공개-전환). 배포는 운영 저장소의 [#2](https://github.com/joyosphere/chalkcut-ops/pull/2)에서 수동으로 전환했고 중단 상태를 유지한다. 로컬에서 먼저 검증하고, 실제 데모 요청 전에는 AWS를 시작하지 않는다.
+- CI는 [표준 러너가 무료인](https://docs.github.com/en/billing/concepts/product-billing/github-actions) 공개 저장소에서 실행하며 워크플로에는 [비밀과 AWS 권한을 두지 않는다](harness.md#공개-워크플로-정책). 네 워크플로가 첫 푸시와 첫 PR [#1](https://github.com/joyosphere/chalkcut/pull/1)에서 [처음 실행돼 통과했다](#공개-전환). 배포는 운영 저장소의 [#2](https://github.com/joyosphere/chalkcut-ops/pull/2)에서 수동으로 전환했고 중단 상태를 유지한다. 개발과 시험은 로컬에서 하고, [D48](history/decisions.md#2026-12-30)에 따라 사용자가 배포를 요청하기 전에는 AWS를 시작하지 않는다.
 
 ## 서울 데모 중단
 
-서울 데모 환경은 중단 상태다. 마지막 확인 결과와 보존본, 비용은 운영 저장소의 운영 상태 문서에 있다. 실제 데모 요청 시에만 운영 저장소의 복구 절차를 따른다(A1).
+서울 데모 환경은 중단 상태다. 마지막 확인 결과와 보존본, 비용은 운영 저장소의 운영 상태 문서에 있다. [D48](history/decisions.md#2026-12-30)에 따라 사용자가 배포를 요청할 때만 운영 저장소의 복구 절차를 따른다(A1).
 
 ## E3A · 격리 시험의 스테이션 인증
 
@@ -197,16 +197,16 @@ NFC 현장 접수와 새 마커 판독은 아직 구현·검증하지 않았다.
 
 ## 발췌한 원본의 라이선스 파일
 
-2026-12-30 19:00 KST · 자체 스킬이 외부 저장소에서 발췌한 부분의 라이선스 파일이 없으면 [스킬 검사](agent-instructions.md#외부-스킬의-라이선스)가 실패하도록 시험을 추가하고 [임시 복제본에서 확인했다](history/2026-12-30.md#발췌한-원본의-라이선스-파일). 지금 해당하는 스킬은 `chalkcut-esp32-firmware` 하나다. 외부 저장소의 내용을 발췌한 스킬을 추가하면 [라이선스 표](skill-licenses.md)의 행에 발췌했다고 적고 폴더 안의 라이선스 사본을 링크한다.
+2026-12-30 21:12 KST · 자체 스킬이 외부 저장소에서 발췌한 부분의 라이선스 파일이 없으면 [스킬 검사](agent-instructions.md#외부-스킬의-라이선스)가 실패한다. [PR #2](https://github.com/joyosphere/chalkcut/pull/2)로 병합했고(`0c15432`), `exposure`와 `verify` 두 건(Ubuntu, macOS)이 통과했다. `api`와 `Engine unit tests`는 경로 조건에 해당하지 않아 실행되지 않았다. 스킬 검사는 어느 워크플로도 실행하지 않아 로컬에서만 확인했으며 [CI3](open-issues.md)에 남아 있다. 지금 해당하는 스킬은 `chalkcut-esp32-firmware` 하나다. 외부 저장소의 내용을 발췌한 스킬을 추가하면 [라이선스 표](skill-licenses.md)의 행에 발췌했다고 적고 폴더 안의 라이선스 사본을 링크한다.
 
 ## F1 · 의존성 보안 경보
 
-2026-12-30 19:05 KST · 보안 경보 네 건의 원인인 하위 의존성 `css-what`와 esbuild를 루트 `package.json`의 [`overrides`](harness.md#하위-의존성의-버전-고정)로 올렸다. 로컬에서 `npm audit`이 0건이고 화면 빌드의 CSS와 DB 마이그레이션은 [이전과 같다](history/2026-12-30.md#f1-의존성-보안-경보). 공개 저장소의 경보는 병합된 뒤에 닫히므로 병합 담당자가 열린 경보가 0건인지 확인한다. 부모 패키지가 새 버전을 직접 요청하면 `overrides`를 지운다. 배포는 하지 않았다.
+2026-12-30 21:12 KST · 하위 의존성 `css-what`와 esbuild를 루트 `package.json`의 [`overrides`](harness.md#하위-의존성의-버전-고정)로 올린 [PR #3](https://github.com/joyosphere/chalkcut/pull/3)을 병합했다(`f48222f`). Dependabot 경보 네 건은 모두 닫혔고 열린 경보는 0건이다. `exposure`, `api`, `verify` 두 건(Ubuntu, macOS)이 통과했고 `Engine unit tests`는 경로 조건에 해당하지 않아 실행되지 않았다. `overrides`의 두 항목은 지우는 조건이 서로 다르므로 [이력의 “다시 검토할 조건”](history/2026-12-30.md#f1-의존성-보안-경보)을 따른다. 배포는 하지 않았다.
 
 ## 엔진 시험의 전체 실행
 
-2026-12-30 21:03 KST · [엔진 워크플로](harness.md#검사-범위)가 FFmpeg와 NumPy, OpenCV, PyAV를 설치하고, 허용하지 않은 시험을 건너뛰면 작업을 실패시키도록 바꿨다. 로컬에서는 시험 253건을 [건너뛰지 않고 모두 실행했다](history/2026-12-30.md#엔진-시험의-전체-실행). 첫 PR 실행에서 x86-64의 색 변환 차이로 영상 시험 1건이 실패해 작업을 맥북과 같은 arm64 실행 환경으로 옮겼다. GitHub의 결과는 [PR #4](https://github.com/joyosphere/chalkcut/pull/4)의 `Engine unit tests` 로그에서 확인한다. 워크플로에 이름이 없는 엔진 시험 파일은 CI가 아직 실행하지 않으므로, 담당자가 파일별로 필요한 환경과 실행 시간을 확인해 추가할 범위를 정한다.
+2026-12-30 21:12 KST · [엔진 워크플로](harness.md#검사-범위)가 이름을 적은 시험 파일 네 개의 253건을 모두 실행하고, 허용하지 않은 시험을 건너뛰면 실패한다. [PR #4](https://github.com/joyosphere/chalkcut/pull/4)로 병합했다(`def5b3e`). 마지막 커밋의 [작업](https://github.com/joyosphere/chalkcut/actions/runs/52746537542/job/163252565411)은 `ubuntu-26.04-arm`에서 253건을 건너뛰지 않고 통과했고 `exposure`도 통과했다. `api`와 `verify`는 경로 조건에 해당하지 않아 실행되지 않았다. 밝기 비교의 여유가 없는 시험, x86-64, PyAV의 사용 중단 예정 속성, CI가 실행하지 않는 시험 파일은 [CI1](open-issues.md)에 남아 있다.
 
 ## 병합한 태그의 노출 검사
 
-2026-12-30 19:16 KST · 서명한 태그를 병합한 커밋의 `mergetag` 머리말에만 남은 금지 값이 [노출 검사](harness.md#노출-검사)를 통과하던 경로를 닫고 [임시 저장소에서 확인했다](history/2026-12-30.md#병합한-태그의-노출-검사). `pre-push` 훅은 병합한 태그의 작성자와 이름, 메시지, 커밋 머리말의 이름과 이어지는 줄을 읽고, CI는 병합한 태그를 종류별 규칙으로 검사한다. 서명 블록의 base64 줄은 계속 읽지 않는다. 특정 Git 설정에서 훅이 알리는 줄 번호와 BOM으로 시작하는 워크플로의 위반 줄 번호도 바로잡았다. 설치된 훅 파일의 내용은 그대로이므로 다시 설치하지 않아도 된다.
+2026-12-30 21:39 KST · [노출 검사](harness.md#노출-검사)는 서명한 태그를 병합한 커밋의 `mergetag` 머리말에만 남은 금지 값도 찾는다. [PR #5](https://github.com/joyosphere/chalkcut/pull/5)로 병합했고(`7d89f91`), `exposure`와 `verify` 두 건(Ubuntu, macOS)이 통과했다. `api`와 `Engine unit tests`는 경로 조건에 해당하지 않아 실행되지 않았다. 훅과 CI 검사의 시험은 어느 워크플로도 실행하지 않아 [로컬에서만 확인했으며](history/2026-12-30.md#병합한-태그의-노출-검사) [CI3](open-issues.md)에 남아 있다. 서명 블록의 base64 줄은 계속 읽지 않는다. 설치된 훅 파일의 내용은 그대로이므로 다시 설치하지 않아도 된다.
