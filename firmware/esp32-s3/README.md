@@ -443,3 +443,45 @@ out=$(mktemp -d)
 idf.py -B "$out" -D SDKCONFIG="$out/sdkconfig" -D TRIAL_MM=72 reconfigure
 xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out/config" -I"$IDF_PATH/components/nvs_flash/include" -I"$IDF_PATH/components/esp_common/include" -c main/station_hold.c -o "$out/station_hold.o"
 ```
+
+## 스테이션 접속 설정과 토큰 관리
+
+[명령 해석기](main/station_provision.h)는 입출력을 하지 않는다. 아직 앱, 시리얼 포트, Wi-Fi 시작, 서버의 토큰 해시 등록과 연결하지 않았다. 아래 절차는 통합 후 격리 시험에서만 쓴다.
+
+설치 담당자는 작업 수신을 멈추고 현장에서 접근을 통제한 연결을 사용한다. 단말의 입력 표시, 기록, 자동 저장을 끈다. 실제 명령이나 값을 셸 인자, 로그, 화면 캡처, 이슈, 공통 펌웨어에 넣지 않는다. 각 줄은 명령과 값을 공백 하나로 구분하고 LF로 끝낸다. 값 안의 공백은 그대로 저장하며 따옴표나 이스케이프를 해석하지 않는다.
+
+| 한 줄 명령 | 처리 |
+|---|---|
+| `ssid <이름>` | 1~32바이트를 등록하거나 교체한다. ASCII 제어 문자와 DEL은 거부한다. |
+| `pass <암호>` | 출력 가능한 ASCII 8~63바이트만 받는다. 64자리 PSK는 받지 않는다. |
+| `host <호스트:포트>` | 예를 들어 `host demo.invalid:443`처럼 인증서 검증에 쓸 이름이나 IPv4 주소를 적는다. 영문·숫자·하이픈으로 된 1~63자 구간을 점으로 구분한다. 각 구간의 양 끝에 하이픈을 쓸 수 없다. 호스트는 253자 이내이고 포트는 십진수 1~65535로 최대 다섯 자리다. |
+| `token <토큰>` | [격리 시험 토큰](#e3n-격리-시험-토큰) 규칙에 따라 장치마다 독립적으로 생성한 32바이트를 소문자 16진수 64자로 입력한다. |
+| `clear ssid`, `clear pass`, `clear host`, `clear token` | 지정한 항목만 삭제한다. 이미 없으면 성공한다. |
+| `clear all` | 네 항목만 각각 삭제한다. 일부 삭제가 실패해도 나머지를 시도한다. |
+| `status` | 이름, 암호, HTTPS 서버, 토큰 순으로 등록 여부만 답한다. 예를 들어 `set,set,set,not set`은 토큰이 없다는 뜻이다. |
+
+성공하면 `ok`를 반환한다. 거부 사유는 `unknown command`, `malformed value`, `too long`, `storage failed` 중 하나다. 값을 읽어 주는 명령은 없다. 설치 담당자는 각 응답과 마지막 등록 상태를 확인한다. 서버에는 별도로 토큰 해시만 등록하고 교체·폐기할 때 이전 자격을 서버에서도 즉시 폐기한다. 로컬 삭제로 서버의 권한을 회수할 수 없다.
+
+### 호출과 저장 실패 처리
+
+- 호출자가 NVS를 초기화하고 한 번에 한 작업만 수행한다. LF를 포함해 최대 265바이트인 쓰기 가능한 한 줄을 `station_provision`에 넘긴다. LF가 없으면 첫 조각을 거부하고 다음 LF까지 조각마다 호출해 버린다. 폐기 중에는 `NULL`을 반환한다. 한 번에 여러 줄을 넘기지 않는다. 응답은 다음 호출 전까지 유효하며 LF는 호출자가 붙인다. 입력 버퍼와 사용이 끝난 결과는 호출자가 즉시 지운다.
+- [ESP-IDF v5.5.7의 Wi-Fi 필드 크기](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/include/esp_wifi_types_generic.h#L567-L568)와 [WPA 개인용 암호 형식](https://github.com/espressif/esp-idf/blob/v5.5.7/components/wpa_supplicant/src/wps/wps.h#L746-L749)을 따른다. `station_provision_read`는 세 값을 매번 다시 읽고 모두 유효할 때만 성공한다. 실패하면 출력 전체를 비운다. 결과 `s`에서 `StationNetConfig`에 `s.ssid`, `s.password`와 별도 시각 서버를 전달한다. `StationServer`에는 `s.host`, 검증할 CA, `s.port`를 전달한다. 시각 서버의 수명은 [네트워크 준비 판정](#스테이션의-네트워크-준비-판정) 규칙을 따른다.
+- 기존 24 KiB 파티션의 `cc_net`에 세 값을 별도 키로 저장한다. 토큰은 기존 저장 모듈만 사용한다. 시도 기록과 출력 보류 상태를 보존하기 위해 파티션을 통째로 쓰거나 지우지 않는다. [NVS API](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)에 따라 각 변경을 커밋한다. 등록·교체에 실패하면 해당 키만 삭제해 커밋하고, 삭제까지 실패하면 이번 부팅에서 해당 설정을 차단한다. 이 차단은 기존 토큰 모듈을 직접 호출하는 경로에는 적용되지 않는다. 저장 오류가 나면 통신을 중단하고 문제를 해결한 뒤 설정과 자격을 다시 등록한다.
+- [실제 쓰기](https://github.com/espressif/esp-idf/blob/v5.5.7/components/nvs_flash/src/nvs_handle_simple.cpp#L39-L45)는 [커밋](https://github.com/espressif/esp-idf/blob/v5.5.7/components/nvs_flash/src/nvs_handle_simple.cpp#L101-L106) 전에 일어날 수 있다. 전원이 끊기면 이전 값이나 새 값이 남거나 키가 없을 수 있다. 네 항목은 하나의 트랜잭션이 아니다. 재부팅하면 메모리의 차단 상태는 사라지고 형식이 유효한 이전 값을 구분할 수 없다. 중단된 설치는 통신을 재개하기 전에 네 항목을 다시 등록한다.
+- 격리 시험의 NVS는 평문이다. 기기에 접근하면 삭제 후 남은 값도 읽을 수 있다. 반출 전 서버 토큰을 폐기하고 Wi-Fi 암호를 교체한 뒤 네 항목을 지운다. 잔존 데이터가 있는 보드는 통제된 환경에 보관한다. 운영 전 NVS Encryption, Flash Encryption과 Secure Boot를 별도 검증한다. 개발 보드의 비가역 설정은 변경하지 않는다.
+
+### 접속 설정 호스트 시험과 교차 컴파일
+
+ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [호스트 시험](test/provision/host.c)은 합성 입력, NVS 대역과 로그 대역을 사용한다. 교차 컴파일은 임시 설정과 실제 SDK 헤더만 사용하며 앱 빌드 목록은 바꾸지 않는다.
+
+```sh
+set -e
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/token -Itest/net main/station_provision.c main/station_token.c test/provision/host.c -o "$out/plain"
+"$out/plain"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain -Itest/token -Itest/net main/station_provision.c main/station_token.c test/provision/host.c -o "$out/sanitized"
+"$out/sanitized"
+out=$(mktemp -d)
+idf.py -B "$out" -D SDKCONFIG="$out/sdkconfig" -D TRIAL_MM=76 reconfigure
+xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out/config" -I"$IDF_PATH/components/nvs_flash/include" -I"$IDF_PATH/components/esp_common/include" -c main/station_provision.c -o "$out/provision.o"
+```
