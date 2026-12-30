@@ -81,6 +81,11 @@
 
 - [경계 검사](../scripts/harness/checks.mjs)는 Git에 등록한 apps·packages의 JS/TS import와 재수출, 문자열 require를 구문 분석한다. 다른 앱 내부, 패키지에서 앱으로의 참조, 공개하지 않은 패키지 경로를 찾는다. 조립 진입점과 기존 UI 시험 예외는 코드에서 한정한다. 계산한 경로는 파일과 줄 번호를 출력하므로 직접 검토한다. 별칭 해석과 전체 순환 의존성 분석은 하지 않는다.
 - [런타임 버전 검사](../scripts/harness/runtime.test.mjs)는 루트 `volta`를 기준으로 API의 `engines`, Dockerfile의 각 단계, 워크플로의 `setup-node`, `docs/` 밖의 README에 적은 Node.js 버전을 대조한다. 날짜 이력과 펌웨어의 `T17.md`는 당시 실행한 버전의 기록이므로 읽지 않는다. `packageManager`와 README의 npm 버전이 같은지, 루트에 `volta.npm`이 없는지, 하위 `package.json`이 루트를 이어받는지도 확인한다. 최신 버전인지 조회하지 않으며 실제 설치된 버전도 확인하지 않는다.
+- [엔진 워크플로](../.github/workflows/engine-unit.yml)는 PR이 엔진 폴더나 이 워크플로 파일을 바꾸면 이름을 적은 시험 파일 네 개를 [실행기](../apps/climb-analysis-engine/tests/run_suites.py)로 실행한다. 건너뛴 시험이 있으면 이름과 이유를 출력하고 작업을 실패시킨다. 이름을 적은 파일을 Git이 추적하지 않거나, ONNX를 불러오지 못하거나, 실행한 시험이 없어도 실패한다. [실행기의 시험](../apps/climb-analysis-engine/tests/test_run_suites.py)은 임시 저장소에서 이 규칙을 확인하며 GitHub와 엔진 패키지가 없어도 실행된다.
+  - CI에서 실행할 수 없는 시험은 실행기의 `--allow-skip`에 전체 이름을 적어 하나씩 허용하고, 같은 변경에서 이 항목에 이름과 이유를 적는다. 지금 허용한 시험은 없다.
+  - Python 패키지의 버전은 [엔진 시험의 패키지 목록](../apps/climb-analysis-engine/requirements-engine-tests.txt)에 고정한다. FFmpeg는 실행 환경의 패키지 관리자로 설치하므로 버전을 고정하지 않고 작업 로그에 출력한다.
+  - 로컬에서는 가상 환경에 패키지 목록을 설치하고 `ffmpeg`와 `ffprobe`가 `PATH`에 있는지 확인한 뒤 `apps/climb-analysis-engine/tests`에서 워크플로의 마지막 명령을 실행한다. 제한 시간이 있는 시험은 컴퓨터의 부하가 높으면 실패할 수 있으므로 다른 무거운 작업과 함께 실행하지 않는다.
+  - 워크플로에 이름이 없는 나머지 엔진 시험 파일은 CI가 실행하지 않는다. 관련 코드를 바꾸면 직접 실행한다.
 - 구문 분석은 기존 잠금 파일로 설치되는 Babel parser를 사용한다. 의존성 변경 시 설치 결과와 경계 검사를 같이 확인한다.
 
 ## 하위 의존성의 버전 고정

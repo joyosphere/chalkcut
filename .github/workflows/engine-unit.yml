@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'apps/climb-analysis-engine/**'
+      - '.github/workflows/engine-unit.yml'
 
 permissions:
   contents: read
@@ -18,27 +19,21 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Install the pinned-mode parser in a temporary environment
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends ffmpeg
+          ffmpeg -version
+      - name: Install the packages the suites need in a temporary environment
         run: >-
           python3 -m venv "$RUNNER_TEMP/engine-tests" &&
-          "$RUNNER_TEMP/engine-tests/bin/python" -m pip install -r apps/climb-analysis-engine/requirements-model-pin.txt &&
+          "$RUNNER_TEMP/engine-tests/bin/python" -m pip install -r apps/climb-analysis-engine/requirements-engine-tests.txt &&
           echo "$RUNNER_TEMP/engine-tests/bin" >> "$GITHUB_PATH"
+      - name: Test the suite runner
+        working-directory: apps/climb-analysis-engine/tests
+        run: python3 -m unittest -v test_run_suites
       - name: Run tracked engine suites
         working-directory: apps/climb-analysis-engine/tests
-        shell: python3 {0}
-        run: |
-          from pathlib import Path
-          import subprocess
-          import sys
-          import unittest
-          import onnx  # Pinned-mode cases must run in CI.
-
-          candidates = ("test_release_source.py", "test_dataset.py", "test_field_detector_input.py", "test_field_live_ownership.py")
-          tracked = subprocess.check_output(["git", "ls-files", "--", *candidates], text=True)
-          sys.path.insert(0, ".")
-          modules = [Path(name).stem for name in tracked.splitlines()]
-          suite = unittest.defaultTestLoader.loadTestsFromNames(modules)
-          result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if not result.testsRun:
-              sys.exit("No tracked engine unit tests ran")
-          sys.exit(not result.wasSuccessful())
+        run: >-
+          python3 run_suites.py
+          test_release_source.py test_dataset.py test_field_detector_input.py test_field_live_ownership.py
