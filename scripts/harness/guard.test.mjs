@@ -437,10 +437,11 @@ test('pre-push 훅이 커밋 머리말의 이름과 이어지는 줄, 병합한 
     // 서명 머리말과 앞부분만 같은 이름에는 예외가 없다.
     ['gpgsigx', '커밋 머리말: 금지 문자열', header('gpgsigx', ssh(...data))],
     ['mergetagx', '커밋 머리말: 금지 문자열', header('mergetagx', ['object 0', '', ...ssh(...data)])],
-    // 서명 블록의 설명 줄과 블록 뒤의 글, 끝나지 않은 블록과 메시지 중간의 블록은 서명 자료가 아니다.
+    // 서명 블록의 설명 줄과 블록 뒤의 글, 끝나지 않거나 끝 줄의 종류가 다른 블록과 메시지 중간의 블록은 서명 자료가 아니다.
     ['서명 블록의 설명 줄', '커밋 머리말: 금지 문자열', header('gpgsig', ssh('Comment: octo-secret', '', ...data))],
     ['서명 블록 뒤의 글', '커밋 머리말: 금지 문자열', header('gpgsig', [...ssh(...data), 'octo-secret'])],
     ['끝나지 않은 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', '-----BEGIN SSH SIGNATURE-----', ...data)],
+    ['끝 줄의 종류가 다른 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', ...ssh(...data).slice(0, -1), '-----END PGP SIGNATURE-----')],
     ['글이 이어지는 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', ...ssh(...data), 'more')],
   ])
     await t.test('거부: ' + name, () => refused(sent(lines), new RegExp('거부했습니다.*\\n- 커밋 [0-9a-f]{7} ' + place + '$(?!\\n- )', 'm')));
@@ -540,9 +541,10 @@ test('서명이 아닌 자료를 넣은 블록에서는 계정이라는 말이 �
     ['글이 이어지는 블록', ...block('PGP SIGNATURE', '', digits), 'more'],
     ['끝나지 않은 블록', '-----BEGIN SIGNED MESSAGE-----', digits],
     ['실제 서명 앞의 블록', ...block('SSH SIGNATURE', digits), ...signed],
+    ['실제 서명 뒤에 한 줄로 적은 번호', ...signed, digits],
   ])
     assert.deepEqual(found('note', ...lines), hits, name);
-  // 블록 밖의 바코드와 예시 번호, 더 긴 숫자는 계정 번호로 보지 않는다. 서명의 구조를 갖춘 자료에 든 숫자는 우연인지 알 수 없어 찾지 않는다.
+  // 첫 시작 줄보다 앞에 적은 바코드와 예시 번호, 더 긴 숫자는 계정 번호로 보지 않는다. 서명의 구조를 갖춘 자료에 든 숫자는 우연인지 알 수 없어 찾지 않는다.
   for (const [name, ...lines] of [
     ['서명의 구조를 갖춘 자료', ...block('PGP SIGNATURE', 'iQAPBAAA' + digits + 'AAAA')],
     ['실제 서명과 그 앞의 바코드', 'ean', digits, ...signed],
