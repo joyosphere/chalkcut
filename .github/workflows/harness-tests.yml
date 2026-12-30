@@ -1,0 +1,28 @@
+# Runs on every pull request: docs.test.mjs follows relative links to any file in the tree, so a path filter would miss some.
+# Not a required check. What the tests read and need: docs/harness.md
+name: Harness tests
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  harness:
+    name: Document and harness tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Default pull_request checkout: the merge commit, so the tests see what main would get.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version-file: apps/api/package.json
+          # Without this, setup-node caches npm because package.json has packageManager.
+          package-manager-cache: false
+      # The tests import yaml and @babel/parser. git and ssh-keygen are preinstalled on ubuntu-24.04.
+      - run: npm ci --ignore-scripts
+      - name: Run the document and harness tests
+        run: node --test scripts/docs.test.mjs scripts/harness/*.test.mjs

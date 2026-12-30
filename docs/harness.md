@@ -73,7 +73,7 @@
 - 외부 기여자의 커밋은 이메일 규칙에 걸리는 것이 정상이며 그 PR의 처리는 소유자가 정한다. 의존성 갱신 봇의 커밋과 브랜치도 걸리지만 그런 봇은 켜지 않았다.
 - 댓글, 리뷰, 이슈, 릴리스 노트의 글과 강제 푸시로 없앤 커밋은 CI도 검사하지 않는다. 푸시한 태그와 파일 이름, 작성자와 커미터의 이름, `mergetag`가 아닌 나머지 커밋 머리말은 로컬 훅만 검사하고 CI는 검사하지 않는다. `main`이 아닌 브랜치는 PR을 열어야 검사한다.
 - 기준 브랜치와 충돌하는 PR, 마지막 커밋 메시지에 `[skip ci]`가 있는 PR과 푸시, 외부 기여자가 열어 관리자의 실행 승인을 기다리는 PR에서는 [워크플로가 실행되지 않는다](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request). 작업 결과가 없는 PR은 검사하지 않은 PR로 본다. 통과한 뒤에 충돌이 생긴 PR은 제목이나 본문을 고쳐도 다시 검사하지 않는다. 남아 있는 통과 결과를 고친 글의 검사 결과로 보지 않는다.
-- `main`의 필수 검사는 `exposure` 하나다. `paths` 필터로 건너뛴 워크플로의 검사를 필수로 지정하면 [대기 상태로 남아 병합을 막기](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) 때문이다. 나머지 세 워크플로는 실패해도 병합을 막지 않으므로 병합하는 사람이 실행 여부와 결과를 직접 확인한다.
+- `main`의 필수 검사는 `exposure` 하나다. `paths` 필터로 건너뛴 워크플로의 검사를 필수로 지정하면 [대기 상태로 남아 병합을 막기](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) 때문이다. 나머지 네 워크플로는 실패해도 병합을 막지 않으므로 병합하는 사람이 실행 여부와 결과를 직접 확인한다.
 - 제어 문자가 든 경로는 규칙에 걸리는 값이 있어도 가리지 않고 출력할 수 있다. Git이 제어 문자를 `\001` 같은 숫자로 바꿔 적어서 바로 뒤의 계정 번호를 더 긴 숫자로 읽기 때문이다.
 - PR에서는 그 PR이 고친 검사 코드와 워크플로가 실행된다. 이 파일들을 바꾼 PR은 통과했더라도 소유자가 변경을 직접 읽는다.
 
@@ -90,6 +90,13 @@
   - Python 패키지의 버전은 [엔진 시험의 패키지 목록](../apps/climb-analysis-engine/requirements-engine-tests.txt)에 고정한다. FFmpeg는 실행 환경의 패키지 관리자로 설치하므로 버전을 고정하지 않고 작업 로그에 출력한다.
   - 로컬에서는 가상 환경에 패키지 목록을 설치하고 `ffmpeg`와 `ffprobe`가 `PATH`에 있는지 확인한 뒤 `apps/climb-analysis-engine/tests`에서 워크플로의 마지막 명령을 실행한다. 제한 시간이 있는 시험은 컴퓨터의 부하가 높으면 실패할 수 있으므로 다른 무거운 작업과 함께 실행하지 않는다.
   - 워크플로에 이름이 없는 나머지 엔진 시험 파일은 CI가 실행하지 않는다. 관련 코드를 바꾸면 직접 실행한다.
+- [하네스 시험 워크플로](../.github/workflows/harness-tests.yml)는 모든 PR에서 `npm ci --ignore-scripts` 뒤에 `node --test scripts/docs.test.mjs scripts/harness/*.test.mjs`를 실행하고, 시험이 하나라도 실패하면 작업(`Document and harness tests`)을 실패시킨다. 필수 검사가 아니므로 실패해도 GitHub가 병합을 막지 않는다. 병합하는 사람이 결과를 직접 확인한다.
+  - 경로 조건은 두지 않는다. 문서 시험은 `AGENTS.md`와 `docs/`의 문서에서 상대 링크를 따라가며 대상이 Git에 있는지 확인하고, 대상은 `apps`, `packages`, `firmware`, `scripts`를 포함해 트리의 어느 파일이든 될 수 있다. 그 파일을 지우거나 옮긴 PR도 시험의 결과를 바꾼다.
+  - 그 밖에 읽는 것은 `apps`와 `packages`의 JS/TS 소스와 `package.json`(경계 검사), Dockerfile과 `docs/` 밖의 README, 루트와 하위 `package.json`(런타임 버전 검사), `.github/workflows/`, `.agents/skills`와 `.claude/skills`, `skills-lock.json`과 [스킬 라이선스 표](skill-licenses.md)(스킬 검사), `.codex/hooks.json`(세션 훅), 요구사항 표가 가리키는 시험, `scripts/harness/`의 코드다. `package-lock.json`은 `npm ci`가 읽는다.
+  - 필요한 도구는 Node.js, `git`, `sh`, `ssh-keygen`이고 npm 패키지는 `yaml`과 `@babel/parser`다. `git`에는 `--no-lazy-fetch` 옵션이 있어야 한다. Ubuntu 24.04의 패키지인 2.43.0에는 이 옵션이 없어서 세션 시험 5건이 실패한다. [`ubuntu-24.04` 실행 환경](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md)에는 Git 2.56.1과 `openssh-client`가 들어 있어서 따로 설치하지 않는다.
+  - 훅과 노출 검사의 시험은 사용자의 Git 설정을 읽지 않는 임시 저장소와 지어낸 값만 쓴다. CI에는 금지 값 목록이 없으므로 시험이 실패해도 로그에 금지 값이 나오지 않는다. 실패한 시험은 저장소의 문서와 코드에 이미 공개된 글을 출력할 수 있다.
+  - 제한 시간은 5분이다. 시험은 arm64 Ubuntu 컨테이너에서 약 5초, 개발용 맥에서 부하에 따라 30초에서 1분 걸렸다. 나머지는 설치 시간이며, 5분을 넘으면 시험이 멈춘 것으로 보고 원인을 찾는다.
+  - [워크플로 정책 시험](../scripts/harness/workflows.test.mjs)은 이 명령을 그대로 실행하는 단계가 하나 있는지, `if`나 `continue-on-error`처럼 실패를 숨길 수 있는 키가 없는지, 경로나 브랜치 조건이 없는지 확인한다. 필수 검사인 `exposure`도 이 시험을 실행하므로 하네스 시험 워크플로를 지우거나 약하게 고친 PR은 병합이 막힌다.
 - 구문 분석은 기존 잠금 파일로 설치되는 Babel parser를 사용한다. 의존성 변경 시 설치 결과와 경계 검사를 같이 확인한다.
 
 ## 하위 의존성의 버전 고정
