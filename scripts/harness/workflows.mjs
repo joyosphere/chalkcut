@@ -29,8 +29,8 @@ export function refusals(text) {
   const lineAt = (offset) => lineCounter.linePos(offset).line;
   const hidden = text.search(BREAK);
   if (hidden >= 0) return [lineAt(hidden) + ' LF와 CRLF가 아닌 줄바꿈 문자는 쓸 수 없다'];
-  // 1.1 규칙에서는 따옴표 없는 on 키가 true로 읽힌다.
-  if (doc.directives.yaml.explicit) return [lineAt(text.search(/^%YAML/m)) + ' %YAML 지시자는 쓸 수 없다'];
+  // 1.1 규칙에서는 따옴표 없는 on 키가 true로 읽힌다. 지시자 앞에는 BOM이 있을 수 있다.
+  if (doc.directives.yaml.explicit) return [lineAt(text.search(/^\uFEFF?%YAML/m)) + ' %YAML 지시자는 쓸 수 없다'];
   if (doc.errors.length) return [lineAt(doc.errors[0].pos[0]) + ' YAML로 읽을 수 없다'];
 
   const found = new Map();

@@ -48,6 +48,7 @@ for (const [name, text, line, word] of [
   ['값이 없는 최상위 permissions', 'on: push\npermissions:\njobs: {}\n', 1, 'permissions'],
   ['YAML로 읽을 수 없는 파일', head + 'jobs: { a: [ }\n', 4, 'YAML'],
   ['YAML 1.1 지시자', '%YAML 1.1\n---\n' + head.replace('push', 'pull_request_target'), 1, '%YAML'],
+  ['BOM 뒤의 YAML 1.1 지시자', '\uFEFF%YAML 1.1\n---\n' + head, 1, '%YAML'],
   ...[0x0d, 0x85, 0x2028, 0x2029].map((mark) => [
     '주석 뒤의 줄바꿈 문자 0x' + mark.toString(16),
     step('run: x # y' + String.fromCharCode(mark) + '      - uses: a/b@v1'),

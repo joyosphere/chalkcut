@@ -21,18 +21,18 @@ test('허용한 이메일 세 개만 작성자와 커미터로 통과한다', ()
   assert.deepEqual(inspect({ raw: 'tree 0\n\nclean\n' }), ['작성자 이메일: 허용 밖 이메일', '커미터 이메일: 허용 밖 이메일']);
 });
 
-test('객체 머리말의 사람 줄 전체와 병합한 태그의 작성자, 그 밖의 머리말을 검사하고 서명은 읽지 않는다', () => {
+test('객체 머리말의 사람 줄 전체와 병합한 태그, 그 밖의 머리말을 검사하고 서명 자료는 읽지 않는다', () => {
   const who = ' test <' + allowed + '> 1 +0000';
   const commit = (...extra) => ['tree 0', 'author' + who, 'committer' + who, ...extra, '', 'clean', ''].join('\n');
   const found = (raw) => inspect({ raw }, ['octo-secret']);
   assert.deepEqual(found(commit()), []);
   // 이메일 뒤에 적은 글도 사람 줄이다.
   assert.deepEqual(found(commit().replace('+0000\ncommitter', '+0000 Octo-Secret\ncommitter')), ['작성자 줄: 금지 문자열']);
-  // 서명한 태그를 병합하면 태그 객체가 mergetag 머리말에 그대로 들어간다. 그 안의 메시지와 서명은 읽지 않는다.
+  // 서명한 태그를 병합하면 태그 객체가 mergetag 머리말에 그대로 들어간다. 그 안의 메시지도 읽는다.
   const merged = ['mergetag object 0', ' type commit', ' tag v1', ' tagger Octo-Secret <octo@example.com> 1 +0000', ' ', ' tagger octo-secret', ' -----BEGIN SSH SIGNATURE-----'];
-  assert.deepEqual(found(commit(...merged)), ['병합한 태그 작성자 이메일: 허용 밖 이메일', '병합한 태그 작성자 이름: 금지 문자열']);
-  // 서명의 이어지는 줄은 임의의 글자이므로 읽지 않고, 그 밖의 머리말은 이어지는 줄까지 읽는다.
-  assert.deepEqual(found(commit('gpgsig -----BEGIN SSH SIGNATURE-----', ' octo-secret', ' -----END SSH SIGNATURE-----')), []);
+  assert.deepEqual(found(commit(...merged)), ['병합한 태그 작성자 이메일: 허용 밖 이메일', '병합한 태그 작성자 이름: 금지 문자열', '병합한 태그 메시지: 금지 문자열']);
+  // 서명 블록에서도 base64로 적은 서명 자료만 건너뛰고, 그 밖의 머리말은 이어지는 줄까지 읽는다.
+  assert.deepEqual(found(commit('gpgsig -----BEGIN SSH SIGNATURE-----', ' octo-secret', ' -----END SSH SIGNATURE-----')), ['커밋 머리말: 금지 문자열']);
   assert.deepEqual(found(commit('encoding octo-secret', 'note x', ' Octo-Secret')), ['커밋 머리말: 금지 문자열', '커밋 머리말: 금지 문자열']);
   assert.deepEqual(found('object 0\ntype commit octo-secret\ntag v1\ntagger' + who + '\n\nclean\n'), ['태그 머리말: 금지 문자열']);
 });
@@ -336,6 +336,87 @@ test('pre-push 훅이 커미터 이메일과 병합 커밋, NUL 뒤의 메시지
   pass(run('git', '-c', 'gpg.format=ssh', '-c', 'user.signingkey=' + join(root, 'key.pub'), 'commit', '--allow-empty', '-S', '-qm', 'signed'));
   const signed = push('main');
   assert.deepEqual([signed.status, signed.stderr], [0, '']);
+});
+
+test('서명한 태그를 병합한 커밋은 태그의 이름이나 메시지, 작성자에 금지 값이 있으면 푸시를 거부하고 없으면 통과시킨다', async (t) => {
+  const { root, run, pass, refused, git, commit, bare, push } = repo(t);
+  bare('origin');
+  pass(run('ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-f', join(root, 'key')));
+  git('checkout', '-qb', 'feat/side');
+  pass(commit('side'));
+  git('checkout', '-q', 'main');
+  // 병합 메시지를 따로 주면 태그의 내용은 병합 커밋의 mergetag 머리말에만 남는다. 태그는 푸시하지 않는다.
+  const merged = (name, message, user = 'test') => {
+    git('-c', 'gpg.format=ssh', '-c', 'user.signingkey=' + join(root, 'key.pub'), '-c', 'user.name=' + user, 'tag', '-s', name, '-m', message, 'feat/side');
+    git('merge', '-q', '--no-ff', '-m', 'merged', name);
+    assert.match(git('cat-file', 'commit', 'HEAD'), /^mergetag object /m);
+    const result = push('-f', 'main');
+    git('reset', '-q', '--hard', 'HEAD~1');
+    return result;
+  };
+  const only = (place) => new RegExp('거부했습니다.*\\n- 커밋 [0-9a-f]{7} 병합한 태그 ' + place + ': 금지 문자열$(?!\\n- )', 'm');
+  for (const [name, place, ...tag] of [
+    ['메시지', '메시지', 'v1', 'note OCTO-secret'],
+    ['이름', '이름', 'Octo-Secret', 'clean'],
+    ['작성자', '작성자 이름', 'v2', 'clean', 'Octo-Secret'],
+    // Git은 마지막 서명 시작 줄부터 서명으로 본다. 메시지 중간에 적은 서명 모양의 글은 서명이 아니다.
+    ['메시지 중간의 서명 모양 글', '메시지', 'v3', 'note\n-----BEGIN SSH SIGNATURE-----\n' + digits + '\n-----END SSH SIGNATURE-----\nmore'],
+  ])
+    await t.test('거부: ' + name, () => refused(merged(...tag), only(place)));
+  pass(merged('v4', 'note\n-----BEGIN SSH SIGNATURE-----\nclean'));
+});
+
+test('pre-push 훅이 커밋 머리말의 이름과 이어지는 줄, 병합한 태그 전체를 읽고 서명 자료만 건너뛴다', async (t) => {
+  const { cwd, pass, refused, git, bare, push } = repo(t);
+  bare('origin');
+  const ident = ' test <' + allowed + '> 1 +0000';
+  const start = ['tree ' + git('rev-parse', 'HEAD^{tree}'), 'author' + ident, 'committer' + ident];
+  // Git 명령이 만들지 않는 머리말도 푸시할 수 있으므로 커밋 객체를 직접 쓴다.
+  const sent = (lines) => {
+    writeFileSync(join(cwd, 'raw'), [...start, ...lines, '', 'clean', ''].join('\n'));
+    return push('-f', git('hash-object', '-t', 'commit', '-w', '--literally', 'raw') + ':refs/heads/feat/raw');
+  };
+  // 목록에 있는 숫자가 우연히 들어간 서명 자료다.
+  const data = 'U1NI' + digits + 'AAAA';
+  const block = (...lines) => ['-----BEGIN SSH SIGNATURE-----', ...lines, '-----END SSH SIGNATURE-----'];
+  const header = (name, lines) => [name + ' ' + lines.join('\n ')];
+  const tag = (...lines) => header('mergetag', ['object 0', 'type commit', 'tag v1', 'tagger' + ident, ...lines]);
+  for (const [name, lines] of [
+    ['mergetag의 서명 자료', tag('', 'note', ...block(data, 'AA=='))],
+    ['gpgsig의 서명 자료', header('gpgsig', [...block('', data), ''])],
+    ['gpgsig-sha256의 서명 자료', header('gpgsig-sha256', block(data))],
+  ])
+    await t.test('통과: ' + name, () => pass(sent(lines)));
+  for (const [name, place, lines] of [
+    ['둘째 tagger 줄', '병합한 태그 작성자 이메일: 허용 밖 이메일', tag('tagger x <octo@example.com> 1 +0000', '', 'note', ...block(data))],
+    ['tagger의 이어지는 줄', '병합한 태그 작성자 줄: 금지 문자열', tag(' octo-secret', '', 'note', ...block(data))],
+    ['tag의 이어지는 줄', '병합한 태그 이름: 금지 문자열', tag('tag v1', ' octo-secret', '', 'note', ...block(data))],
+    ['병합한 태그의 머리말', '병합한 태그 머리말: 금지 문자열', tag('note octo-secret', '', 'note', ...block(data))],
+    ['committer의 이어지는 줄', '커미터 줄: 금지 문자열', [' octo-secret']],
+    ['머리말의 이름', '커밋 머리말: 금지 문자열', ['octo-secret x']],
+    // 서명 머리말과 앞부분만 같은 이름에는 예외가 없다.
+    ['gpgsigx', '커밋 머리말: 금지 문자열', header('gpgsigx', block(data))],
+    ['mergetagx', '커밋 머리말: 금지 문자열', header('mergetagx', ['object 0', '', ...block(data)])],
+    // 서명 블록의 설명 줄과 블록 뒤의 글, 끝나지 않은 블록과 메시지 중간의 블록은 서명 자료가 아니다.
+    ['서명 블록의 설명 줄', '커밋 머리말: 금지 문자열', header('gpgsig', block('Comment: octo-secret', '', 'AAAA'))],
+    ['서명 블록 뒤의 글', '커밋 머리말: 금지 문자열', header('gpgsig', [...block('AAAA'), 'octo-secret'])],
+    ['끝나지 않은 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', '-----BEGIN SSH SIGNATURE-----', digits, 'AAAA')],
+    ['글이 이어지는 서명 블록', '병합한 태그 메시지: 금지 문자열', tag('', ...block(digits), 'more')],
+  ])
+    await t.test('거부: ' + name, () => refused(sent(lines), new RegExp('거부했습니다.*\\n- 커밋 [0-9a-f]{7} ' + place + '$(?!\\n- )', 'm')));
+});
+
+test('문맥 줄을 합치고 빈 문맥 줄의 빈칸을 없애는 Git 설정에서도 실제 줄 번호를 알린다', (t) => {
+  const { pass, refused, git, put, commit, bare, push } = repo(t);
+  bare('origin');
+  put('a.txt', 'one\n\n\nfour\nfive\nsix\nseven\neight\n');
+  pass(commit('seed'));
+  git('config', 'diff.interHunkContext', '9');
+  git('config', 'diff.suppressBlankEmpty', 'true');
+  put('a.txt', 'ONE\n\n\nfour\nfive\nsix\nseven\nocto-secret\n');
+  refused(commit('line'), /^- a\.txt:8: 금지 문자열$/m);
+  pass(commit('line', '--no-verify'));
+  refused(push('main'), /^- 커밋 [0-9a-f]{7} a\.txt:8: 금지 문자열$/m);
 });
 
 test('pre-push 훅이 주석 태그의 작성자와 이름, 메시지를 검사하고 커밋이 아닌 객체를 가리키는 참조를 거부한다', (t) => {

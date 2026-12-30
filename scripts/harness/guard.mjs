@@ -49,7 +49,8 @@ function files(diff) {
       all.push({ path: unquote(text.slice(11 + (text.length - 10) / 2)).slice(2), lines: [] });
       hunk = false;
     } else if (hunk && text.startsWith('+')) file.lines.push([line++, text.slice(1)]);
-    else if (hunk && text.startsWith(' ')) line++;
+    // diff.interHunkContext 설정이 있으면 -U0에도 문맥 줄이 있고, diff.suppressBlankEmpty 설정이 있으면 빈 문맥 줄에 앞의 빈칸이 없다.
+    else if (hunk && /^( |$)/.test(text)) line++;
     else if (text.startsWith('@@')) [hunk, line] = [true, Number(text.match(/\+(\d+)/)[1])];
     else if (text.startsWith('+++ ')) file.path = unquote(text.slice(4)).slice(2);
     else if (/^(rename|copy) to /.test(text)) [file.path, file.fresh] = [unquote(text.replace(/^\w+ to /, '')), true];
@@ -58,11 +59,31 @@ function files(diff) {
   return all;
 }
 
+// 객체 원문의 머리말을 [이름, 첫 줄, 이어지는 줄…]로 나눈다. 이어지는 줄은 빈칸 하나로 시작하고, 머리말은 첫 빈 줄에서 끝난다.
+const headers = (raw) => raw.split('\n\n', 1)[0].split(/\n(?! )/).map((text) => {
+  const [line, ...more] = text.split('\n ');
+  const [name] = line.split(' ', 1);
+  return [name, line.slice(name.length + 1), ...more];
+});
+// 서명한 태그를 병합한 커밋에는 그 태그 객체의 원문이 mergetag 머리말로 들어 있다.
+export const mergedTags = (raw) => headers(raw).filter(([name]) => name === 'mergetag').map(([, ...lines]) => lines.join('\n'));
+
+// 서명 자료에는 임의의 글자가 들어 있어, 이미 공개된 커밋이 우연히 걸리면 새 브랜치를 올릴 수 없다. 그래서 그 줄만 비우고 나머지를 돌려준다.
+// Git처럼 마지막 시작 줄부터 서명으로 본다. 그 블록이 글의 끝에서 닫히지 않으면 서명이 아니므로 모두 읽는다.
+const BEGIN = /^-----BEGIN ((?:PGP|SSH) SIGNATURE|(?:PGP|SIGNED) MESSAGE)-----/;
+function withoutSignature(lines) {
+  const start = lines.findLastIndex((line) => BEGIN.test(line));
+  const end = lines.findLastIndex((line) => line);
+  if (start < 0 || lines[end] !== '-----END ' + lines[start].match(BEGIN)[1] + '-----') return lines.join('\n');
+  return lines.map((line, i) => (i > start && i < end && /^[A-Za-z0-9+/]+={0,2}$/.test(line) ? '' : line)).join('\n');
+}
+
 const ROLES = { author: '작성자', committer: '커미터', tagger: '태그 작성자' };
 // 커밋 하나나 푸시할 참조 하나에서 공개되는 값을 받아 걸린 곳과 규칙을 돌려준다. 걸린 값 자체는 적지 않는다.
 // raw는 커밋이나 태그 객체의 원문이다. 머리말의 사람 줄과 그 밖의 줄, 빈 줄 뒤의 메시지를 NUL 뒤까지 읽는다.
+// merged를 켜면 raw를 병합한 커밋에 든 태그로 읽는다. 이름을 그렇게 붙이고 메시지 끝의 서명 자료를 건너뛴다.
 // paths를 켜면 새로 공개되는 경로도 검사하고 걸린 경로를 가린다. 켜지 않은 호출은 경로를 그대로 붙인 결과를 받는다.
-export function inspect({ ref, author, committer, raw, message = '', diff = '', paths = false }, values = []) {
+export function inspect({ ref, author, committer, raw, message = '', diff = '', paths = false, merged = false }, values = []) {
   const found = [];
   const scan = (place, text) => found.push(...textRules(text, values).map((rule) => place + ': ' + rule));
   const branch = ref?.startsWith('refs/heads/') && ref.slice(11);
@@ -70,28 +91,28 @@ export function inspect({ ref, author, committer, raw, message = '', diff = '', 
   if (ref) scan(branch ? '브랜치 이름' : '참조 이름', branch || ref);
   for (const [role, email] of [['작성자', author], ['커미터', committer]])
     if (email !== undefined && !EMAILS.includes(email)) found.push(role + ' 이메일: 허용 밖 이메일');
-  const [head, ...body] = raw?.split('\n\n') ?? [''];
-  const tag = head.startsWith('object ');
-  // 사람 줄이 없거나 모양이 다르면 이메일이 허용 밖인 것으로 본다. 이메일 뒤에 적은 글도 그 줄에서 공개된다.
-  const person = (role, text = '') => {
+  const tag = merged || raw?.startsWith('object ');
+  const kind = merged ? '병합한 태그' : tag ? '태그' : '커밋';
+  // 사람 줄이 없거나 모양이 다르면 이메일이 허용 밖인 것으로 본다. 이메일 뒤와 이어지는 줄에 적은 글도 공개된다.
+  const person = (key, text = '', ...more) => {
+    const role = (merged ? '병합한 ' : '') + ROLES[key];
     const [, name = '', email, rest = ''] = text.match(/^(.*?) ?<([^>]*)>(.*)$/s) ?? [];
     if (!EMAILS.includes(email)) found.push(role + ' 이메일: 허용 밖 이메일');
     scan(role + ' 이름', name);
-    scan(role + ' 줄', rest);
+    scan(role + ' 줄', [rest, ...more].join('\n'));
   };
-  // 머리말은 이름, 첫 줄, 빈칸으로 시작하는 이어지는 줄로 되어 있다.
-  const headers = raw === undefined ? [] : head.split(/\n(?! )/).map((text) => [text.split(' ', 1)[0], ...text.slice(text.indexOf(' ') + 1).split('\n ')]);
+  const fields = raw === undefined ? [] : headers(raw);
   for (const key of raw === undefined ? [] : tag ? ['tagger'] : ['author', 'committer'])
-    if (!headers.some(([name]) => name === key)) person(ROLES[key]);
-  for (const [key, first, ...more] of headers) {
-    if (Object.hasOwn(ROLES, key)) person(ROLES[key], first);
-    else if (tag && key === 'tag') scan('태그 이름', first);
-    // 서명과 병합한 태그의 이어지는 줄은 임의의 글자가 들어 있어 금지 값으로 찾지 않는다.
-    else scan((tag ? '태그' : '커밋') + ' 머리말', /^(gpgsig|mergetag)/.test(key) ? first : [first, ...more].join('\n'));
-    // 서명한 태그를 병합한 커밋에는 그 태그 객체가 들어 있다. 태그의 머리말에서 작성자 줄을 읽는다.
-    if (key === 'mergetag') person('병합한 태그 작성자', more.join('\n').split('\n\n')[0].match(/^tagger (.*)$/m)?.[1]);
+    if (!fields.some(([name]) => name === key)) person(key);
+  for (const [name, ...lines] of fields) {
+    if (Object.hasOwn(ROLES, name)) person(name, ...lines);
+    else if (name === 'mergetag') found.push(...inspect({ raw: lines.join('\n'), merged: true }, values));
+    else if (tag && name === 'tag') scan(kind + ' 이름', lines.join('\n'));
+    // 앞부분만 같은 이름이 예외를 얻지 않도록 서명 머리말은 정확한 이름으로 찾는다.
+    else scan(kind + ' 머리말', name + ' ' + (/^gpgsig(-sha256)?$/.test(name) ? withoutSignature(lines) : lines.join('\n')));
   }
-  scan(tag ? '태그 메시지' : '커밋 메시지', raw === undefined ? message : body.join('\n\n'));
+  const body = raw === undefined ? message : raw.split('\n\n').slice(1).join('\n\n');
+  scan(kind + ' 메시지', merged ? withoutSignature(body.split('\n')) : body);
   for (const { path, fresh, lines } of files(diff)) {
     // 걸린 경로는 값이므로 출력하지 않고, 그 파일에서 걸린 줄도 경로를 가리고 알린다.
     const hits = paths ? textRules(path, values) : [];
@@ -123,7 +144,7 @@ function forbidden() {
   return values;
 }
 
-// 사용자 설정이나 파일 속성과 무관하게 모든 파일을 글로 읽어 같은 모양의 diff를 받는다. 문맥 줄은 받지 않는다.
+// 사용자 설정이나 파일 속성과 무관하게 모든 파일을 글로 읽어 같은 모양의 diff를 받는다. 문맥 줄은 요청하지 않는다.
 // 서브모듈 항목도 설정에 따라 한 줄 요약으로 바뀌거나 빠지지 않게 한다.
 const DIFF = ['--no-ext-diff', '--no-textconv', '--no-color', '--text', '--src-prefix=a/', '--dst-prefix=b/', '-U0', '--submodule=short', '--ignore-submodules=none'];
 const HOOKS = ['commit-msg', 'pre-push'];
