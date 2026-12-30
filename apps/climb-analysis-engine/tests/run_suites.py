@@ -15,6 +15,7 @@ parser.add_argument("suites", nargs="+", metavar="FILE")
 args = parser.parse_args()
 
 sys.path.insert(0, ".")
+sys.path.append(str(Path.cwd().parent))  # Suites import studio and engine_lab; each must also run alone.
 import onnx  # Pinned-mode cases must run in CI.
 
 # Only tracked suites run. A name that is not tracked is an error, so a rename cannot drop a suite.

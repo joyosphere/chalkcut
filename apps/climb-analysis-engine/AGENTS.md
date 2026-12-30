@@ -8,4 +8,4 @@
 
 - 카메라·모델·클립 기록 경로를 변경할 때는 [Field Studio 운영 문서](FIELD-CONSOLE.md)에서 입력 장치, 모델 핀, 로컬 점검 명령을 확인한다.
 - 평가 입력이나 귀속 로직을 변경할 때는 [Workbench 평가 절차](WORKBENCH.md)에 따라 같은 라벨과 예측 구간으로 결과를 비교한다.
-- 관련 검사는 `tests/`에서 고른다. [엔진 CI](../../.github/workflows/engine-unit.yml)가 실행하는 테스트와 실제 카메라가 필요한 검증을 구분해 보고한다.
+- 관련 검사는 `tests/`에서 고른다. [엔진 CI](../../.github/workflows/engine-unit.yml)가 실행하는 테스트와 실제 카메라가 필요한 검증을 구분해 보고한다. 시험 파일을 추가하거나 옮기거나 지울 때는 [엔진 시험 목록](TESTS.md)과 워크플로를 같은 변경에서 고친다.
