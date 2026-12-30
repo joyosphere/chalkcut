@@ -295,8 +295,10 @@ class ImportClockChecks:
                                   check=True, timeout=15).stdout
 
         def levels(path):
-            return ff("-i", path, "-fps_mode", "passthrough", "-pix_fmt", "bgr24",
-                      "-f", "rawvideo", "-")[::32*16*3]
+            # The stored luma (Y) of each frame's first pixel. A conversion to BGR rounds differently per CPU.
+            # Y spans 219 steps, not 255, so the tolerances below are 3 and 4 where BGR levels had 4 and 5.
+            return ff("-i", path, "-fps_mode", "passthrough", "-pix_fmt", "yuv420p",
+                      "-f", "rawvideo", "-")[::32*16*3//2]
 
         # Native indices: first review tick, takeoff, first landing, first clean picture.
         for fps, origin, up, down, first, start in [
@@ -324,20 +326,20 @@ class ImportClockChecks:
                 self.assertEqual((trace["start"], trace["end"]), (start, start + 4))
                 originals, overlay, clean = map(levels, [path, asset("overlay.mp4"), asset("clean.mp4")])
                 self.assertEqual(len(overlay), 41)
-                self.assertAlmostEqual(overlay[0], originals[first], delta=4)
+                self.assertAlmostEqual(overlay[0], originals[first], delta=3)
                 with self.subTest(check="first original"):
-                    self.assertAlmostEqual(clean[0], originals[first], delta=4)
+                    self.assertAlmostEqual(clean[0], originals[first], delta=3)
                 with self.subTest(check="duration"):
                     self.assertAlmostEqual(media.probe(asset("clean.mp4"))["duration"], trace["end"] - start)
                 # Preserve every native image in the half-open interval, even above review cadence.
                 self.assertEqual(len(clean), down - first)
-                self.assertTrue(all(abs(a-b) <= 4 for a,b in zip(clean, originals[first:down])))
+                self.assertTrue(all(abs(a-b) <= 3 for a,b in zip(clean, originals[first:down])))
                 timing = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0",
                     "-show_entries", "frame=pts_time", "-of", "json", asset("clean.mp4")], timeout=15)
                 pts = [round(float(r["pts_time"])*1_000_000) for r in json.loads(timing)["frames"]]
                 self.assertEqual(pts[0], 0)
                 for i, pixel in enumerate(overlay[:-1]):
-                    self.assertAlmostEqual(clean[bisect_right(pts, i*100_000)-1], pixel, delta=5)
+                    self.assertAlmostEqual(clean[bisect_right(pts, i*100_000)-1], pixel, delta=4)
 
                 if fps == 10:
                     # Let the real encoder fail after a previous successful publication.
