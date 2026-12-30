@@ -398,7 +398,7 @@ test('서명한 태그를 병합한 커밋은 태그의 이름이나 메시지, 
     ['이름', '이름', 'Octo-Secret', 'clean'],
     ['작성자', '작성자 이름', 'v2', 'clean', 'Octo-Secret'],
     // Git은 마지막 서명 시작 줄부터 서명으로 본다. 메시지 중간에 적은 서명 모양의 글은 서명이 아니다.
-    ['메시지 중간의 서명 모양 글', '메시지', 'v3', 'note\n-----BEGIN SSH SIGNATURE-----\n' + digits + '\n-----END SSH SIGNATURE-----\nmore'],
+    ['메시지 중간의 서명 모양 글', '메시지: AWS 계정 번호 모양\\n- 커밋 [0-9a-f]{7} 병합한 태그 메시지', 'v3', 'note\n-----BEGIN SSH SIGNATURE-----\n' + digits + '\n-----END SSH SIGNATURE-----\nmore'],
   ])
     await t.test('거부: ' + name, () => refused(merged(...tag), only(place)));
   pass(merged('v4', 'note\n-----BEGIN SSH SIGNATURE-----\nclean'));
@@ -455,7 +455,8 @@ test('서명 블록의 자료가 그 종류의 서명일 때만 건너뛰고 서
     ...inspect({ raw: ['tree 0', 'author' + who, 'committer' + who, 'gpgsig ' + lines.join('\n '), '', 'clean', ''].join('\n') }, [value]),
     ...inspect({ raw: ['object 0', 'type commit', 'tag v1', 'tagger' + who, '', 'note', ...lines, ''].join('\n'), merged: true }, [value]),
   ];
-  const both = ['커밋 머리말: 금지 문자열', '병합한 태그 메시지: 금지 문자열'];
+  const rules = (...names) => ['커밋 머리말: ', '병합한 태그 메시지: '].flatMap((place) => names.map((name) => place + name));
+  const [both, number] = [rules('금지 문자열'), rules('AWS 계정 번호 모양', '금지 문자열')];
   for (const [i, [kind, data]] of real.entries()) {
     const name = kind + ' ' + (i + 1);
     await t.test('건너뜀: ' + name, () => {
@@ -464,10 +465,10 @@ test('서명 블록의 자료가 그 종류의 서명일 때만 건너뛰고 서
     });
     for (const [what, lines] of [
       ['계정 번호 하나', [digits]],
-      ['서명의 첫 글자와 계정 번호', [data[0].slice(0, 16) + digits]],
+      ['서명의 첫 글자와 계정 번호', [data[0].slice(0, 8) + digits]],
       ['실제 서명 뒤에 붙인 계정 번호', [...data, digits]],
     ])
-      await t.test('읽음: ' + name + ', ' + what, () => assert.deepEqual(found(block(kind, '', ...lines), digits), both));
+      await t.test('읽음: ' + name + ', ' + what, () => assert.deepEqual(found(block(kind, '', ...lines), digits), number));
     // 다른 종류의 서명 자료는 이 종류의 서명이 아니다.
     const other = kind === 'SSH SIGNATURE' ? 'PGP SIGNATURE' : 'SSH SIGNATURE';
     await t.test('읽음: ' + other + '에 넣은 ' + name, () => assert.deepEqual(found(block(other, ...data), chance(data)), both));
@@ -495,19 +496,59 @@ test('서명 블록의 자료가 그 종류의 서명일 때만 건너뛰고 서
     ['새 형식의 부분 길이', both, [0xc2, 0xe0, 0], Buffer.alloc(8384, body)],
     ['압축 패킷', both, [0xa3], body],
     ['서명 뒤의 압축 패킷', both, [0x89, 2, 0x1c], body, [0xa3], body],
+    // 패킷의 첫 바이트는 서명의 버전이고 3부터 6까지 있다.
+    ...[2, 3, 6, 7].map((version) => ['버전 ' + version, version % 5 === 2 ? both : [], [0x89, 2, 0x1c, version], body.subarray(1)]),
   ])
     await t.test((expected.length ? '읽음: ' : '건너뜀: ') + name, () => {
       const data = Buffer.concat(parts.map((part) => Buffer.from(part))).toString('base64').match(/.{1,64}/g);
       assert.deepEqual(found(block('PGP SIGNATURE', '', ...data), chance(data)), expected);
     });
+  // SSH 서명에는 공개 키와 이름 공간이 있어야 하고 해시는 두 가지뿐이다.
+  for (const [name, expected, ...parts] of [
+    ['해시가 sha256인', [], body, 'git', '', 'sha256', body],
+    ['해시가 sha512인', [], body, 'git', '', 'sha512', body],
+    ['해시가 다른', both, body, 'git', '', 'sha1', body],
+    ['공개 키가 빈', both, '', 'git', '', 'sha512', body],
+    ['이름 공간이 빈', both, body, '', '', 'sha512', body],
+  ])
+    await t.test((expected.length ? '읽음: ' : '건너뜀: ') + name + ' SSH 자료', () => {
+      const fields = parts.flatMap((part) => [Buffer.from([0, 0, part.length >> 8, part.length & 255]), Buffer.from(part)]);
+      const data = Buffer.concat([Buffer.from('SSHSIG\0\0\0\x01'), ...fields]).toString('base64').match(/.{1,70}/g);
+      assert.deepEqual(found(block('SSH SIGNATURE', ...data), chance(data)), expected);
+    });
   // 본문을 그대로 두고 서명한 PGP 글에서 서명은 끝에 있는 블록뿐이다. 그 앞의 본문은 언제나 읽는다.
   const clear = (text, ...data) => ['-----BEGIN PGP SIGNED MESSAGE-----', 'Hash: SHA512', '', text, ...block('PGP SIGNATURE', '', ...data)];
   assert.deepEqual(found(clear('clean', ...github), chance(github)), []);
   assert.deepEqual(found(clear(digits, ...github), digits), both);
-  assert.deepEqual(found(clear('clean', digits), digits), both);
+  assert.deepEqual(found(clear('clean', digits), digits), number);
   // 서명 블록이 이어지면 마지막 블록만 서명이다. 두 블록의 자료를 이어도 PGP 서명의 구조가 되지만 앞 블록은 읽는다.
   const [, , [, pgp]] = real;
   assert.deepEqual(found([...block('PGP SIGNATURE', '', ...github), ...block('PGP SIGNATURE', '', ...pgp)], chance(github)), both);
+});
+
+test('서명이 아닌 자료를 넣은 블록에서는 계정이라는 말이 없는 12자리 숫자도 찾는다', () => {
+  const who = ' test <' + allowed + '> 1 +0000';
+  // 금지 값 목록이 없는 CI처럼 종류별 규칙만으로 커밋 메시지와 태그 메시지, 병합한 태그의 메시지를 읽는다.
+  const found = (...lines) => {
+    const raw = ['object 0', 'type commit', 'tag v1', 'tagger' + who, '', ...lines, ''].join('\n');
+    return [{ message: lines.join('\n') }, { raw }, { raw, merged: true }].flatMap((input) => inspect(input));
+  };
+  const hits = ['커밋', '태그', '병합한 태그'].map((place) => place + ' 메시지: AWS 계정 번호 모양');
+  const signed = block('PGP SIGNATURE', '', ...github, '=aKKM');
+  for (const [name, ...lines] of [
+    ['글자를 덧붙인 번호', ...block('SSH SIGNATURE', 'U1NI' + digits + 'AAAA')],
+    ['글이 이어지는 블록', ...block('PGP SIGNATURE', '', digits), 'more'],
+    ['끝나지 않은 블록', '-----BEGIN SIGNED MESSAGE-----', digits],
+    ['실제 서명 앞의 블록', ...block('SSH SIGNATURE', digits), ...signed],
+  ])
+    assert.deepEqual(found('note', ...lines), hits, name);
+  // 블록 밖의 바코드와 예시 번호, 더 긴 숫자는 계정 번호로 보지 않는다. 서명의 구조를 갖춘 자료에 든 숫자는 우연인지 알 수 없어 찾지 않는다.
+  for (const [name, ...lines] of [
+    ['서명의 구조를 갖춘 자료', ...block('PGP SIGNATURE', 'iQAPBAAA' + digits + 'AAAA')],
+    ['실제 서명과 그 앞의 바코드', 'ean', digits, ...signed],
+    ...['123456789012', '999999999999', digits + '1'].map((data) => [data, ...block('SSH SIGNATURE', data)]),
+  ])
+    assert.deepEqual(found('note', ...lines), [], name);
 });
 
 test('서명 모양의 블록에 계정 번호만 넣은 태그를 병합하면 훅과 CI 검사가 거부하고 실제 키로 서명한 태그는 통과시킨다', async (t) => {
@@ -529,35 +570,24 @@ test('서명 모양의 블록에 계정 번호만 넣은 태그를 병합하면 
     git('merge', '-q', '--no-ff', '-m', 'merged', ...names);
     assert.equal(git('cat-file', 'commit', 'HEAD').match(/^mergetag object /gm)?.length, count);
   };
-  // CI에는 금지 값 목록이 없으므로 종류별 규칙에 걸리는 글만 찾는다.
   const ci = () => {
     writeFileSync(join(root, 'event.json'), JSON.stringify({ ref: 'refs/heads/main', before: base, after: git('rev-parse', 'HEAD'), repository: { default_branch: 'main' } }));
     return run('env', 'GITHUB_EVENT_PATH=' + join(root, 'event.json'), process.execPath, join(import.meta.dirname, 'exposure.mjs'));
   };
-  const place = (rule) => new RegExp('\\n- 커밋 [0-9a-f]{7} 병합한 태그 메시지: ' + rule + '$(?!\\n- )', 'm');
+  // CI에는 금지 값 목록이 없으므로 종류별 규칙에만 걸린다.
+  const only = (...rules) => new RegExp('\\n- 커밋 [0-9a-f]{7} ' + rules.map((rule) => '병합한 태그 메시지: ' + rule).join('\\n- 커밋 [0-9a-f]{7} ') + '$(?!\\n- )', 'm');
+  const checks = [['훅', () => push('-f', 'main'), only('AWS 계정 번호 모양', '금지 문자열')], ['CI 검사', ci, only('AWS 계정 번호 모양')]];
   for (const [i, kind] of ['SSH SIGNATURE', 'PGP SIGNATURE', 'PGP MESSAGE', 'SIGNED MESSAGE'].entries()) {
-    await t.test('거부: 훅, ' + kind, () => {
-      fake('fake' + i, 'one', kind, digits);
-      merge(1, 'fake' + i);
-      refused(push('-f', 'main'), place('금지 문자열'));
-    });
-    await t.test('거부: CI 검사, ' + kind, () => {
-      fake('shape' + i, 'one', kind, 'account' + digits + 'A');
-      merge(1, 'shape' + i);
-      refused(ci(), place('AWS 계정 번호 모양'));
-    });
+    fake('fake' + i, 'one', kind, digits);
+    merge(1, 'fake' + i);
+    for (const [name, check, pattern] of checks) await t.test('거부: ' + name + ', ' + kind, () => refused(check(), pattern));
   }
   real('first', 'one', ...ssh);
-  fake('second', 'two', 'SSH SIGNATURE', 'account' + digits + 'A');
-  for (const [name, check, pattern] of [
-    ['훅', () => push('-f', 'main'), /거부했습니다.*\n- 커밋 ([0-9a-f]{7}) 병합한 태그 메시지: AWS 계정 번호 모양\n- 커밋 \1 병합한 태그 메시지: 금지 문자열$(?!\n- )/m],
-    ['CI 검사', ci, place('AWS 계정 번호 모양')],
-  ])
-    await t.test('거부: ' + name + ', 태그 두 개를 병합한 커밋의 둘째 mergetag', () => {
-      merge(2, 'first', 'second');
-      assert.match(git('cat-file', 'commit', 'HEAD'), /^ tag first$[^]*^ tag second$/m);
-      refused(check(), pattern);
-    });
+  fake('second', 'two', 'SSH SIGNATURE', digits);
+  merge(2, 'first', 'second');
+  assert.match(git('cat-file', 'commit', 'HEAD'), /^ tag first$[^]*^ tag second$/m);
+  for (const [name, check, pattern] of checks)
+    await t.test('거부: ' + name + ', 태그 두 개를 병합한 커밋의 둘째 mergetag', () => refused(check(), pattern));
   for (const [name, ...config] of [['ssh', ...ssh], ['gpg', 'user.signingkey=test']])
     await t.test('통과: ' + name + '로 서명한 태그', () => {
       real(name, 'one', ...config);
