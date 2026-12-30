@@ -36,7 +36,7 @@
 
 일반 사용자로 PostgreSQL 18.7 도구의 `bin` 디렉터리를 `PATH` 앞에 두고 `pg_config --version`과 `pg_config --bindir`를 확인한다. 저장소 루트에서 [개발용 로그인](#개발용-로그인-로컬-전용)에 필요한 브라우저와 `openssl`을 준비한 뒤 `npm test`를 실행한다.
 [시험 실행기](test/run.sh)와 [체크인 실행기](../checkin/server/local/database.ts)는 각자 `initdb`로 빈 클러스터를 만들고 비공개 임시 폴더의 Unix 소켓으로 접속한다. Docker를 따로 띄울 필요는 없다.
-두 시험은 실제 서버의 `server_version_num`이 `180007`인지 검사한다. [CI](../../.github/workflows/api-tests.yml)에서도 같은 패치의 서버와 클라이언트를 설치한다. HTTP 서버는 루프백에서만 시험한다.
+두 시험은 실제 서버의 `server_version_num`이 `180007`인지 검사한다. [CI](../../.github/workflows/api-tests.yml)는 공개 저장소(`joyosphere/chalkcut`)에서 이 워크플로의 `paths`에 있는 경로를 바꾸는 PR마다 실행되고 같은 패치의 서버와 클라이언트를 설치한다. HTTP 서버는 루프백에서만 시험한다.
 
 ## L1 · 일회용 주소 활성화 비교
 
