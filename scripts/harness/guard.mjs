@@ -7,17 +7,18 @@ export const EMAILS = ['179107681+joyosphere@users.noreply.github.com', 'joyosph
 
 // 종류별 규칙은 비밀 값 없이 모양만 보므로 CI가 같은 함수를 문자열로 호출한다.
 // UUID와 바코드, 해시에도 12자리 숫자가 있어 계정 번호는 ARN, ECR 주소, account나 계정이라는 말 옆에서만 찾는다.
+// 서명 모양의 블록에 넣었지만 서명이 아닌 자료에는 바코드나 해시를 적을 일이 없으므로, 네 번째 값의 모양으로 말 없이 적은 번호도 찾는다.
 const N = '(?<!\\d)(\\d{12})(?!\\d)';
 const KINDS = [
   ['AWS 계정 번호 모양', new RegExp(`arn:aws[\\w-]*:[\\w-]*:[\\w-]*:${N}|${N}\\.dkr\\.ecr\\.|(?:account|계정)\\D{0,20}${N}|${N}\\D{0,20}(?:account|계정)`, 'gi'),
-    (m) => !['123456789012', '999999999999'].includes(m.slice(1).find(Boolean))],
+    (m) => !['123456789012', '999999999999'].includes(m.slice(1).find(Boolean)), new RegExp(N, 'g')],
   ['다른 소유자의 저장소 주소', /(?:github\.com[/:]|ghcr\.io\/|repo:)([\w.-]+)\/chalkcut(?![\w-])/gi, (m) => m[1].toLowerCase() !== 'joyosphere'],
   // 숫자가 없는 옛 형식도 찾는다. 주소의 첫 글자에서만 찾기 시작하므로 빈칸 없는 긴 줄에도 줄 길이에 비례하는 시간만 쓴다.
   ['다른 no-reply 주소', /(?<![\w.+[\]-])[\w.+[\]-]+@users\.noreply\.github\.com/gi, (m) => !EMAILS.includes(m[0].toLowerCase())],
 ];
 // 금지 값은 대소문자 구분 없이 부분 문자열로 찾는다. 찾은 자리가 서비스 도메인 ddev.kim 안에 완전히 들어갈 때만 허용한다(P4).
-export function textRules(text, values = []) {
-  const found = KINDS.filter(([, shape, bad]) => [...text.matchAll(shape)].some(bad)).map(([name]) => name);
+export function textRules(text, values = [], block = '') {
+  const found = KINDS.filter(([, shape, bad, inBlock]) => [...text.matchAll(shape), ...(inBlock ? block.matchAll(inBlock) : [])].some(bad)).map(([name]) => name);
   const plain = text.toLowerCase();
   // 찾은 자리를 감싸는 도메인은 그 자리의 끝에서 여덟 글자 앞과 시작에서 여덟 글자 뒤 사이에만 있을 수 있다.
   const exposed = (value) => {
@@ -68,14 +69,74 @@ const headers = (raw) => raw.split('\n\n', 1)[0].split(/\n(?! )/).map((text) => 
 // 서명한 태그를 병합한 커밋에는 그 태그 객체의 원문이 mergetag 머리말로 들어 있다.
 export const mergedTags = (raw) => headers(raw).filter(([name]) => name === 'mergetag').map(([, ...lines]) => lines.join('\n'));
 
-// 서명 자료에는 임의의 글자가 들어 있어, 이미 공개된 커밋이 우연히 걸리면 새 브랜치를 올릴 수 없다. 그래서 그 줄만 비우고 나머지를 돌려준다.
-// Git처럼 마지막 시작 줄부터 서명으로 본다. 그 블록이 글의 끝에서 닫히지 않으면 서명이 아니므로 모두 읽는다.
+// 서명 자료가 그 종류의 서명일 수 있는지 구조로 판단한다. 종류를 나타내는 표지로 시작하고, 자료에 적힌 길이대로 읽었을 때 정확히 끝나야 한다.
+// 서명이 맞는지는 확인하지 않는다. 구조가 맞지 않으면 서명으로 보지 않으므로 그 줄까지 모두 읽는다.
+const SIGNED_DATA = Buffer.from('06092a864886f70d010702', 'hex');
+function isSignature(kind, text) {
+  const data = Buffer.from(text, 'base64');
+  // Buffer는 base64가 아닌 부분이나 = 뒤의 글을 알리지 않고 버린다. 버린 글이 있으면 읽지 않은 값이 생기므로 서명으로 보지 않는다.
+  if (data.toString('base64') !== text) return false;
+  let at = 0;
+  const skip = (size) => { at += size; };
+  // 자료의 끝을 넘어서 읽으면 RangeError가 난다.
+  const read = (size) => {
+    skip(size);
+    return data.readUIntBE(at - size, size);
+  };
+  // X.509 서명을 담는 BER 요소 하나를 지나간다. 길이가 0x80이면 0 두 바이트가 나올 때까지 안쪽 요소가 이어진다.
+  const element = () => {
+    skip(1);
+    const size = read(1);
+    if (size !== 0x80) return skip(size > 0x80 ? read(size - 0x80) : size);
+    while (data.readUInt16BE(at)) element();
+    skip(2);
+  };
+  try {
+    if (kind === 'SSH SIGNATURE') {
+      // OpenSSH의 PROTOCOL.sshsig: 표지와 버전 1 뒤에 공개 키, 이름 공간, 예약, 해시, 서명을 각각 길이와 함께 적는다.
+      if (!data.toString('latin1').startsWith('SSHSIG\0\0\0\x01')) return false;
+      skip(10);
+      const [key, namespace, , hash] = Array.from({ length: 5 }, () => {
+        const size = read(4);
+        skip(size);
+        return data.toString('latin1', at - size, at);
+      });
+      if (!key || !namespace || !/^sha(256|512)$/.test(hash)) return false;
+    } else if (kind === 'SIGNED MESSAGE') {
+      // RFC 5652: SEQUENCE의 머리 바로 뒤에 signedData의 OID가 있다. PGP가 아니라 gpgsm이 만드는 X.509 서명이다.
+      if (data[0] !== 0x30 || data.indexOf(SIGNED_DATA) !== 2 + (data[1] & 0x7f)) return false;
+      element();
+    } else while (at < data.length) {
+      // RFC 9580 4.2절: 서명 패킷(종류 2)만 이어진다. 첫 바이트가 옛 형식이면 0x88~0x8a이고 새 형식이면 0xc2다.
+      const tag = read(1);
+      if (tag !== 0xc2 && (tag < 0x88 || tag > 0x8a)) return false;
+      let size = read(tag === 0xc2 ? 1 : 2 ** (tag & 3));
+      if (tag === 0xc2 && size > 191) {
+        // 224~254는 나눠 적은 길이이며 서명 패킷에는 쓸 수 없다.
+        if (size > 223 && size < 255) return false;
+        size = size === 255 ? read(4) : (size - 192) * 256 + read(1) + 192;
+      }
+      // 패킷의 내용은 서명의 버전으로 시작한다. 쓰이는 버전은 3부터 6까지다.
+      if (!(data[at] >= 3 && data[at] <= 6)) return false;
+      skip(size);
+    }
+  } catch { return false; }
+  return at === data.length;
+}
+
+// 서명 자료에는 임의의 글자가 들어 있어, 이미 공개된 커밋이 우연히 걸리면 새 브랜치를 올릴 수 없다. 그래서 그 줄만 비운 글을 돌려준다.
+// Git처럼 마지막 시작 줄부터 서명으로 본다. 그 블록이 글의 끝에서 닫히지 않거나 자료가 서명일 수 없으면 비우지 않는다.
+// 첫 시작 줄 뒤에서 비우지 않은 base64 줄은 서명이 아닌 자료이므로 따로 모아 함께 돌려준다.
 const BEGIN = /^-----BEGIN ((?:PGP|SSH) SIGNATURE|(?:PGP|SIGNED) MESSAGE)-----/;
+const isData = (line) => /^[A-Za-z0-9+/]+={0,2}$/.test(line);
 function withoutSignature(lines) {
   const start = lines.findLastIndex((line) => BEGIN.test(line));
+  if (start < 0) return [lines.join('\n'), ''];
   const end = lines.findLastIndex((line) => line);
-  if (start < 0 || lines[end] !== '-----END ' + lines[start].match(BEGIN)[1] + '-----') return lines.join('\n');
-  return lines.map((line, i) => (i > start && i < end && /^[A-Za-z0-9+/]+={0,2}$/.test(line) ? '' : line)).join('\n');
+  const kind = lines[start].match(BEGIN)[1];
+  const signed = lines[end] === '-----END ' + kind + '-----' && isSignature(kind, lines.slice(start, end).filter(isData).join(''));
+  const kept = lines.map((line, i) => (signed && i > start && i < end && isData(line) ? '' : line));
+  return [kept.join('\n'), kept.slice(lines.findIndex((line) => BEGIN.test(line))).filter(isData).join('\n')];
 }
 
 const ROLES = { author: '작성자', committer: '커미터', tagger: '태그 작성자' };
@@ -85,7 +146,7 @@ const ROLES = { author: '작성자', committer: '커미터', tagger: '태그 작
 // paths를 켜면 새로 공개되는 경로도 검사하고 걸린 경로를 가린다. 켜지 않은 호출은 경로를 그대로 붙인 결과를 받는다.
 export function inspect({ ref, author, committer, raw, message = '', diff = '', paths = false, merged = false }, values = []) {
   const found = [];
-  const scan = (place, text) => found.push(...textRules(text, values).map((rule) => place + ': ' + rule));
+  const scan = (place, text, block) => found.push(...textRules(text, values, block).map((rule) => place + ': ' + rule));
   const branch = ref?.startsWith('refs/heads/') && ref.slice(11);
   if (branch && !/^(main|[a-z]+\/[a-z0-9-]+)$/.test(branch)) found.push('브랜치 이름: 브랜치 이름 규칙');
   if (ref) scan(branch ? '브랜치 이름' : '참조 이름', branch || ref);
@@ -109,10 +170,14 @@ export function inspect({ ref, author, committer, raw, message = '', diff = '', 
     else if (name === 'mergetag') found.push(...inspect({ raw: lines.join('\n'), merged: true }, values));
     else if (tag && name === 'tag') scan(kind + ' 이름', lines.join('\n'));
     // 앞부분만 같은 이름이 예외를 얻지 않도록 서명 머리말은 정확한 이름으로 찾는다.
-    else scan(kind + ' 머리말', name + ' ' + (/^gpgsig(-sha256)?$/.test(name) ? withoutSignature(lines) : lines.join('\n')));
+    else {
+      const [text, block] = withoutSignature(lines);
+      scan(kind + ' 머리말', name + ' ' + (/^gpgsig(-sha256)?$/.test(name) ? text : lines.join('\n')), block);
+    }
   }
   const body = raw === undefined ? message : raw.split('\n\n').slice(1).join('\n\n');
-  scan(kind + ' 메시지', merged ? withoutSignature(body.split('\n')) : body);
+  const [text, block] = withoutSignature(body.split('\n'));
+  scan(kind + ' 메시지', merged ? text : body, block);
   for (const { path, fresh, lines } of files(diff)) {
     // 걸린 경로는 값이므로 출력하지 않고, 그 파일에서 걸린 줄도 경로를 가리고 알린다.
     const hits = paths ? textRules(path, values) : [];
