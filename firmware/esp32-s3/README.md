@@ -246,6 +246,8 @@ node label.mjs 72 "$out/label.h" chalkcut_e2v
 node label.mjs 76 "$out/second.h" chalkcut_e2v
 cc -std=c11 -Wall -Wextra -Werror -Imain -I"$out" main/station_observation.c test/observation/host.c -o "$out/observation"
 "$out/observation"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain -I"$out" main/station_observation.c test/observation/host.c -o "$out/observation-san"
+"$out/observation-san"
 xtensa-esp32s3-elf-gcc -std=c11 -Wall -Wextra -Werror -Imain -c main/station_observation.c -o "$out/station_observation.o"
 ```
 
@@ -274,6 +276,7 @@ RASTER_HOST="$out/raster" node --test test/raster/raster.test.mjs
 - `TRIAL_BODY`의 명시된 길이 안에서 [격리 서버](../../apps/api/nfc-checkin/station-job-claim.ts)의 세 문자열을 순서와 관계없이 한 번씩만 읽는다. JSON 공백 외에 추가 데이터나 이스케이프를 허용하지 않는다. 작업 ID는 소문자 UUIDv7, 사전 버전은 영문·숫자·점·밑줄·하이픈으로 구성된 빈 문자열이 아닌 값이어야 한다.
 - 무늬는 정사각형을 이루는 0과 1이고 사전 버전과 함께 목록의 한 항목과 일치해야 한다. 76mm 합성 견본은 테두리를 제외한 6×6을 행 순서로 읽고 검정은 1로 표시한다. 비트를 변환하지 않는다. [원장 설명](../../packages/db/README.md)은 검정을 0으로 표기하므로 통합 전에 합성 입력과 렌더러의 기준을 대조한다. 시험 문자열로 사전을 선택하지 않는다.
 - [D49](../../docs/history/decisions.md#2026-12-30)에 따라 합성 입력과 렌더러를 대조했다. 검정이 1인 입력은 검증 함수만 따로 시험하던 견본이다. 조립할 작업의 신뢰 목록과 응답은 모두 원장 기준(검정 0)으로 검증하고, 검증이 끝난 뒤에만 조립 함수가 변환한다.
+- [E3G의 변환 규칙](#e3g-76mm-합성-마커)과 [라벨 조립 결정 D49](../../docs/history/decisions.md#2026-12-30)에 따라 [조립 함수](main/station_label.c)가 그리기 직전에 행 순서를 유지하며 36칸의 0과 1을 한 번만 바꾼다. 호출자는 미리 바꾸지 않는다.
 
 이 디렉터리에서 [호스트 시험](test/job/host.c)을 실행한다. 기존 앱과 빌드 목록에는 연결하지 않았다.
 
@@ -282,6 +285,8 @@ out=$(mktemp -d)
 node label.mjs 76 "$out/label.h" chalkcut_e2v
 cc -std=c11 -Wall -Wextra -Werror -Imain -I"$out" main/station_job.c test/job/host.c -o "$out/job"
 "$out/job"
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain -I"$out" main/station_job.c test/job/host.c -o "$out/job-san"
+"$out/job-san"
 ```
 
 ## 프린터 응답 해석

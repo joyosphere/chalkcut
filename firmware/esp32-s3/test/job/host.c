@@ -83,14 +83,18 @@ int main(void) {
     CHECK(unknown_bits, rejected(CLAIM(BODY(JOB, "0001", "trial"))));
     CHECK(unknown_version, rejected(CLAIM(BODY(JOB, "1111", "trial2"))));
     CHECK(inject_id, rejected(CLAIM(BODY(JOB "^XZ", "1111", "trial"))));
+    const StationJob cleared = {0};
 #define INVALID(name, v, b) do { \
     StationMarker entry = {v, b}; \
     claim = CLAIM(BODY(JOB, b, v)); \
-    CHECK(name, !station_job_decode(TRIAL_BODY, &claim, &entry, 1, &job)); \
+    memset(&job, 'x', sizeof job); \
+    CHECK(name, !station_job_decode(TRIAL_BODY, &claim, &entry, 1, &job) && !memcmp(&job, &cleared, sizeof job)); \
 } while (0)
     INVALID(inject_version, "trial~HS", "1111");
     INVALID(inject_bits, "trial", "1^XA");
     INVALID(nonbinary, "trial", "11a1");
+    INVALID(nonbinary_suffix, "trial", "1111a");
+    INVALID(nonbinary_middle, "trial", "111121111");
     INVALID(nonsquare, "trial", "111");
     INVALID(blank_bits, "trial", "");
     INVALID(blank_version, "", "1111");

@@ -426,10 +426,20 @@ for (const action of ['claim', 'attempt']) {
     const before = await prepare();
     const readOnly = connect('-c default_transaction_read_only=on');
     t.after(() => readOnly.end());
-    const { send } = await openStation(t, () => [entry], readOnly);
+    const { send, server } = await openStation(t, () => [entry], readOnly);
+    const log = t.mock.method(console, 'error', () => {});
+    // The wire body must be empty. Also guard against logging an attached request body.
+    const body = { member: randomUUIDv7() };
+    server.prependOnceListener('request', req => Object.assign(req, { body }));
     assert.deepEqual(await send(path()), empty(500));
     assert.deepEqual(await protectedRows(), before);
     assert.deepEqual(await attempts(), []);
+    assert.equal(log.mock.callCount(), 1);
+    const args = log.mock.calls[0].arguments;
+    for (const value of [token, entry.tokenHash, body.member, first]) {
+      assert.equal(JSON.stringify(args).includes(value), false, 'sensitive value in storage log');
+    }
+    assert.deepEqual(args, [JSON.stringify({ route: '/trial/' + action, error: 'DatabaseError' })]);
   });
 
   test(`E3H keeps the printer on hold after losing the ${action} response`, async t => {
@@ -448,3 +458,14 @@ for (const action of ['claim', 'attempt']) {
     assert.deepEqual(await next.send(receivePath), empty(204));
   });
 }
+
+test('E3H parser errors precede the no-store request handler', async t => {
+  const { send, server } = await openStation(t);
+  const received = t.mock.fn();
+  server.on('request', received);
+  const headers = ['Host', 'localhost', 'Content-Length', '0', 'Content-Length', '0'];
+  const reply = await send(receivePath, { headers });
+  assert.equal(reply.status, 400);
+  assert.equal(reply.cache, undefined);
+  assert.equal(received.mock.callCount(), 0);
+});
