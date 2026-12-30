@@ -209,6 +209,8 @@ NFC 현장 접수와 새 마커 판독은 아직 구현·검증하지 않았다.
 
 2026-12-30 22:31 KST · 실행기는 `expectedFailure`로 표시한 실패와 시험이 하나도 없는 파일도 [이름을 알리고 실패시킨다](history/2026-12-30.md#엔진-시험의-결과-판정). 워크플로가 이름을 적은 네 파일에는 여기에 걸리는 시험이나 파일이 없어서 253건이 그대로 통과한다. 로컬에서 확인한 변경이며 `ci/engine-suite-results` 브랜치의 PR에서 엔진 워크플로의 결과를 확인하고 병합하는 일이 남았다.
 
+2026-12-31 00:02 KST · 엔진 워크플로가 [엔진 시험 목록](../apps/climb-analysis-engine/TESTS.md)의 87개 파일을 모두 실행한다. 직접 이름을 적은 파일은 네 개에서 70개로, 시험은 254건에서 735건으로 늘었고 건너뛴 시험은 없다. 시험 파일을 목록이나 워크플로에 적지 않으면 작업이 실패한다. 앞선 변경인 [PR #10](https://github.com/joyosphere/chalkcut/pull/10)(`c7a5595`)과 [PR #12](https://github.com/joyosphere/chalkcut/pull/12)(`bce2fec`)는 병합했으므로 CI1을 닫는다. [조사와 검증](history/2026-12-31.md)은 로컬과 Linux arm64 컨테이너에서 마쳤고, `ci/engine-remaining-suites` 브랜치의 PR에서 엔진 워크플로의 결과와 소요 시간을 확인하고 병합하는 일이 남았다.
+
 ## 병합한 태그의 노출 검사
 
 2026-12-30 21:39 KST · [노출 검사](harness.md#노출-검사)는 서명한 태그를 병합한 커밋의 `mergetag` 머리말에만 남은 금지 값도 찾는다. [PR #5](https://github.com/joyosphere/chalkcut/pull/5)로 병합했고(`7d89f91`), `exposure`와 `verify` 두 건(Ubuntu, macOS)이 통과했다. `api`와 `Engine unit tests`는 경로 조건에 해당하지 않아 실행되지 않았다. 훅과 CI 검사의 시험은 당시 어느 워크플로도 실행하지 않아 [로컬에서만 확인했다](history/2026-12-30.md#병합한-태그의-노출-검사). 이제 [하네스 시험 워크플로](#문서와-하네스-시험의-ci-실행)가 실행한다. 서명 블록의 base64 줄은 계속 읽지 않는다. 설치된 훅 파일의 내용은 그대로이므로 다시 설치하지 않아도 된다.

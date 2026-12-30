@@ -37,4 +37,22 @@ jobs:
         working-directory: apps/climb-analysis-engine/tests
         run: >-
           python3 run_suites.py
-          test_release_source.py test_dataset.py test_field_detector_input.py test_field_live_ownership.py
+          test_camera_clock_continuity.py test_camera_inflight_cut.py test_camera_missing_pts.py
+          test_camera_queue_status.py test_camera_selected_source_time.py test_dataset.py test_decision_replay.py
+          test_decoder_fd.py test_disagreement.py test_event_topology.py test_feedback_revision_history.py
+          test_field_boundary_source.py test_field_brand_assets.py test_field_camera_export.py
+          test_field_camera_finalize.py test_field_camera_input_verification.py test_field_camera_stream.py
+          test_field_decision_source.py test_field_design_conformance.py test_field_detector_input.py
+          test_field_feedback.py test_field_frame_step.py test_field_live_ownership.py test_field_media_file_input.py
+          test_field_media_overlay.py test_field_media_ring.py test_field_selection_contract.py
+          test_field_server_get_errors.py test_field_shell_source.py test_field_timeline_source.py
+          test_field_type_assets.py test_file_clock_pixels.py test_frame_pair.py test_live_join.py test_live_reader.py
+          test_live_reader_deadlines.py test_manual_selection.py test_mov_approved_session.py test_mov_child.py
+          test_mov_launcher_matrix.py test_mov_precheck.py test_mov_record_install.py test_mov_release_record.py
+          test_mov_timing.py test_mov_timing_core.py test_mov_timing_owner.py test_native_exec_spec.py
+          test_native_fd_spec.py test_native_owner.py test_original_replay.py test_original_rows.py
+          test_owned_mov_preview.py test_owner_service.py test_pack_native_wheel.py test_public_feedback_loop.py
+          test_release_source.py test_revision_evaluation.py test_rule_compare.py test_run_input_lookup.py
+          test_run_manifest.py test_selection_source.py test_source_clock.py test_step_capture.py
+          test_studio_selection_admission.py test_sync_command.py test_sync_read.py test_synthetic_lifetime.py
+          test_synthetic_pair_admission.py test_synthetic_roots.py test_topology_report.py

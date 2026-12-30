@@ -14,6 +14,7 @@ from field_launcher_checks import LauncherTests
 from field_library_checks import FieldLibraryTests
 from field_server_checks import FieldServerTests
 from studio_marker_checks import PrintedStickerTests
+from test_run_suites import workflow_suites
 
 ENGINE_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ENGINE_ROOT))
@@ -82,11 +83,8 @@ class EngineRegressionRegistrationTests(unittest.TestCase):
                 else:
                     yield entry.id()
 
-        # Use the same tracked candidates as .github/workflows/engine-unit.yml.
-        candidates = ("test_release_source.py", "test_dataset.py", "test_field_detector_input.py")
-        tracked = subprocess.check_output(
-            ["git", "ls-files", "--", *candidates], cwd=ENGINE_ROOT / "tests", text=True)
-        modules = [Path(name).stem for name in tracked.splitlines()]
+        # The files that .github/workflows/engine-unit.yml passes to the runner.
+        modules = [Path(name).stem for name in workflow_suites()]
         suite = unittest.TestLoader().loadTestsFromNames(modules)
         prefix = "studio.test_engine."
         expected = [f"{prefix}{cls}.{name}" for cls, cases in ORIGINAL_ENGINE_CASES.items()
