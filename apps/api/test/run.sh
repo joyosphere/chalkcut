@@ -2,18 +2,7 @@
 # Only this private Unix socket is reachable; no credentials or existing DB required.
 set -eu
 node -v
-root=$(mktemp -d /tmp/chalkcut-pg.XXXXXX)
-bin=$(pg_config --bindir)
-stop() {
-  if [ -f "$root/data/postmaster.pid" ]; then
-    "$bin/pg_ctl" -D "$root/data" -m immediate -w stop >/dev/null || return 1
-  fi
-  rm -rf "$root"
-}
-trap stop EXIT
-"$bin/initdb" -D "$root/data" -U fixture --no-locale -A trust >/dev/null
-"$bin/pg_ctl" -D "$root/data" -o "-h '' -k $root -p 5432" -l "$root/log" -w start >/dev/null
-export CHALKCUT_TEST_SOCKET="$root"
+. ./test/support/postgres.sh
 for db in migration_test legacy_test; do
   "$bin/createdb" -h "$root" -p 5432 -U fixture "$db"
 done
@@ -30,6 +19,7 @@ CHALKCUT_TEST_DATABASE=postgres npm run migrate -w @chalkcut/db
 node --test .build/test/nfc-issuance.test.js
 "$bin/createdb" -h "$root" -p 5432 -U fixture -T postgres station_test
 node --test .build/test/station-job-claim.test.js
+node --test .build/test/station-server.test.js
 tsc -p ../clip-library/server/tsconfig.json
 node --test .build/test/tap-activation.test.js
 node --test .build/test/station-authorization.test.js
