@@ -401,3 +401,45 @@ sh test/cycle/run.sh "$(mktemp -d)" -fsanitize=address,undefined -fno-sanitize-r
 out=$(mktemp -d)
 xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station_cycle.c -o "$out/station_cycle.o"
 ```
+
+## 재부팅 뒤 프린터 보류
+
+[프린터 보류 모듈](main/station_hold.h)은 한 대의 프린터에 대해 호출자가 다음 순서를 직렬로 지킬 때 쓴다. 기존 시험 앱과 서버에는 아직 연결하지 않았다.
+
+1. NVS를 지우지 않고 초기화하고 부팅마다 `StationHold boot = {0};`을 한 번 준비한다. 시작할 때와 매번 인수하기 직전에 `station_hold_check(&boot, id)`를 호출한다. 37바이트 버퍼에 보류된 작업 ID가 나오며, ID가 없거나 읽지 못하면 빈 문자열이 나온다. 반환값이 참이면 접수와 전송을 모두 중단한다. 거짓이어도 서버의 보류와 수신 권한을 따로 확인한다.
+2. 인수 요청 자체의 결과가 불명확하면 호출자가 이번 부팅 동안 추가 인수를 막는다. 이 경우 장치에 새 기록을 쓰지 않는다. 인수 본문을 받았지만 `station_job_decode` 검증에 실패하면 `station_hold_unidentified`로 ID 없는 보류를 커밋하고 중단한다. 저장에 실패해도 전송하거나 다음 작업을 받지 않는다.
+3. 소문자 UUIDv7 36바이트로 `station_hold_set`을 호출한다. 저장과 커밋에 모두 성공한 호출만 해당 작업에 한해 [단일 전송](#e3f-작업별-단일-전송)을 한 번 허용한다. 실패하면 첫 바이트도 보내지 않는다. 검증을 마친 같은 작업을 `station_dispatch`에 넘기면 내부에서 `station_attempt_claim`이 [시도 기록](#e3m-작업별-시도-기록)을 커밋한 뒤 전송한다. 호출자가 시도를 이중으로 기록하지 않는다.
+4. 이번 시도를 마칠 때 `station_hold_finish`를 한 번 호출한다. [출력 후 상태 판정](#e3o-출력-후-상태-판정)이 10초 안에 작업 ID와 후속 상태를 대조해 돌려준 `OBS_CANDIDATE`만 같은 작업의 정상 출력 후보로 기록한다. 작업별 보류를 설정한 뒤 미전송이나 결과 불명으로 끝나면 `OBS_UNKNOWN`으로 마치고 보류를 남긴다. 저장 오류가 나면 중단한다. 재시도하지 않는다.
+5. 후보를 기록해 해제하는 범위는 이번 시도의 장치 보류뿐이다. 재부팅 이전의 보류나 결과 불명으로 끝난 보류는 해제할 수 없다. 시간 경과, 용지 보충, 일시 정지 해제, 준비 표시와 늦은 응답으로 재개하지 않는다. [서버의 프린터 보류와 발급별 판단](../../docs/nfc-checkin-plan.md#출력-판정과-복구)은 별도로 유지한다. 직원 확인 기능과 정상 완료·영상 귀속 처리는 포함하지 않는다.
+
+### 저장 중 전원이 끊기는 경우
+
+`cc_hold`의 `job` 키 하나에 상태 1바이트와 작업 ID 36바이트를 함께 쓴다. ID가 없으면 36바이트를 모두 0으로 채운다. 키를 지워서 해제하지 않는다. [Espressif의 NVS 문서](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)와 [v5.5.7의 커밋 구현](https://github.com/espressif/esp-idf/blob/v5.5.7/components/nvs_flash/src/nvs_handle_simple.cpp#L101-L106)에 따라 커밋 전의 쓰기도 남을 수 있다고 본다.
+
+| 마지막으로 온전히 저장된 값 | 다음 부팅에서의 판단 |
+|---|---|
+| 새 보류를 쓰기 전의 값 | 새 보류 커밋이 성공하지 않아 이번 작업은 전송할 수 없다. |
+| `H`와 ID | 보류한다. 커밋 결과를 받지 못했어도 보류한다. |
+| `U`와 0으로 채운 36바이트 | ID를 확인할 수 없는 인수 본문이다. 어떤 작업의 후보로도 해제할 수 없다. |
+| `P`와 ID | 후보를 기록하는 중이므로 보류한다. 후보 커밋이 성공해야 해제 쓰기를 시작한다. |
+| `C`와 ID | 후보와 해제가 모두 남았으므로 장치 보류가 없다. 마지막 커밋의 응답만 유실돼도 저장된 값은 같다. |
+
+유형·길이·상태·ID 오류, 읽기 실패와 기존 네임스페이스의 키 누락은 모두 보류한다. 같은 부팅에서 확인한 네임스페이스가 없어져도 보류한다. 재부팅 전에 네임스페이스 전체가 사라지면 최초 사용과 구별할 수 없다.
+
+고정 시험 기록, 시험 토큰 및 `cc_jobs`와 24 KiB NVS 파티션을 공유하며 다른 네임스페이스에는 접근하지 않는다. [NVS 항목 배치](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/storage/nvs_flash.html#structure-of-entry)와 [v5.5.7의 블롭 분할 조건](https://github.com/espressif/esp-idf/blob/v5.5.7/components/nvs_flash/src/nvs_storage.cpp#L291-L324)에 따르면 37바이트 블롭 하나에 색인 1개, 헤더 1개, 데이터 2개가 든다. 네임스페이스 1개를 더하면 평소 5개, 교체 중 이전 값과 새 값이 공존할 때 최대 9개다. 보류부터 해제까지 세 번 쓰면 12개를 새로 쓰며 폐기된 항목은 페이지를 회수할 때까지 공간을 차지한다. 공간이 부족하면 지우지 않고 시험을 중단한다.
+
+### 프린터 보류 시험
+
+[호스트 시험](test/hold/host.c)은 읽기 전용 열기와 블롭을 지원하는 [기존 NVS 선언](test/token/nvs.h)을 사용한다. 시도 기록 시험은 `cc_jobs` 전용이라 보류 시험에서 별도로 쓰기 전후의 저장 값과 커밋 오류를 재현한다. 전송 순서는 대역 호출부에서 검사한다. 마지막 두 명령은 ESP-IDF 환경에서 임시 설정을 생성하고 실제 NVS 헤더로 모듈만 컴파일한다. [실물 대조](T17.md#재부팅-뒤-프린터-보류)는 남아 있다.
+
+```sh
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/token main/station_hold.c test/hold/host.c -o "$out/hold"
+"$out/hold"
+out=$(mktemp -d)
+cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain -Itest/token main/station_hold.c test/hold/host.c -o "$out/hold"
+"$out/hold"
+out=$(mktemp -d)
+idf.py -B "$out" -D SDKCONFIG="$out/sdkconfig" -D TRIAL_MM=72 reconfigure
+xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out/config" -I"$IDF_PATH/components/nvs_flash/include" -I"$IDF_PATH/components/esp_common/include" -c main/station_hold.c -o "$out/station_hold.o"
+```
