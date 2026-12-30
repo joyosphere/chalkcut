@@ -485,3 +485,5 @@ out=$(mktemp -d)
 idf.py -B "$out" -D SDKCONFIG="$out/sdkconfig" -D TRIAL_MM=76 reconfigure
 xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out/config" -I"$IDF_PATH/components/nvs_flash/include" -I"$IDF_PATH/components/esp_common/include" -c main/station_provision.c -o "$out/provision.o"
 ```
+
+[클라이언트](main/station_client.c)는 토큰을 직접 읽는다. 토큰 교체와 뒤이은 삭제가 모두 실패하면 이 경로에서 이전 토큰을 정상 값으로 받을 수 있다. 통합 앱은 저장 오류가 나면 요청을 중단하고 네 항목을 다시 등록한 뒤에만 통신을 재개한다.

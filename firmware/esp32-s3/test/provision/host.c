@@ -131,13 +131,12 @@ int main(void) {
         saved[i] = original;
     }
     fault = 3; absent(0); SEND("status\n","storage failed"); fault = 0;
-    for (int i=0; i<4; i++) for (int error=1; error<=2; error++) {
+    for (int i=0; i<4; i++) for (int error=1; error<=4; error*=2) {
         fault = error; SET(i,first[i],"storage failed"); fault = 0;
-        absent(i);
-        SET(i,next[i],"ok");
+        if (error == 4) { absent(0); SEND("status\n","storage failed"); }
+        else absent(i);
+        SET(i,next[i],"ok"); SEND("status\n","set,set,set,set");
     }
-    fault = 4; SET(0,first[0],"storage failed"); fault = 0;
-    absent(0); SEND("status\n","storage failed");
     fault = 2; SEND("clear all\n","storage failed"); fault = 0;
     CHECK(saved[0].n && !saved[1].n && !saved[2].n && !saved[3].n);
     SEND("clear all\n","ok"); SEND("clear all\n","ok");
@@ -150,11 +149,12 @@ int main(void) {
     SET(1,"SHORT!!","malformed value"); SET(3,token+1,"malformed value");
     SEND("pass AAAAAAA\200\n","malformed value"); SEND("ssid X\nclear all\n","malformed value");
     token[1]='F'; SET(3,token,"malformed value");
-    const char *bad[] = {"x","a:0","x:65536","x:1x","x:","x/y:4","-a:5","x..y:3",":5","x\r:3",NULL};
+    const char *bad[] = {"x","a:0","x:65536","x:65537","x:1x","x:","x/y:4","-a:5","a-:5","x..y:3",":5","x\r:3",NULL};
     for (int i=0; bad[i]; i++) SET(2,bad[i],"malformed value");
     strcat(ssid,"S"); strcat(pass,"P"); strcat(token,"a"); strcat(host,"9");
     for (int i=0; i<4; i++) SET(i,first[i],"too long");
     SET(2,host+1,"malformed value");
+    strcpy(host+253,"5:1"); SET(2,host,"malformed value");
     SET(2,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:5","malformed value");
     SET(0,next[0],"ok");
     char long_line[300]; memset(long_line,'Q',sizeof long_line);
