@@ -18,5 +18,9 @@
     "@types/node": "26.6.11", "turbo": "2.11.13",
     "@vitest/browser-playwright": "5.1.2", "vitest": "5.1.2", "typescript": "7.0.2",
     "@biomejs/biome": "2.6.9", "playwright": "1.65.2", "axe-core": "4.11.1", "yaml": "2.9.1"
+  },
+  "overrides": {
+    "@vanilla-extract/css": { "css-what": "8.1.0" },
+    "@esbuild-kit/core-utils": { "esbuild": "0.28.2" }
   }
 }

@@ -83,6 +83,13 @@
 - [런타임 버전 검사](../scripts/harness/runtime.test.mjs)는 루트 `volta`를 기준으로 API의 `engines`, Dockerfile의 각 단계, 워크플로의 `setup-node`, `docs/` 밖의 README에 적은 Node.js 버전을 대조한다. 날짜 이력과 펌웨어의 `T17.md`는 당시 실행한 버전의 기록이므로 읽지 않는다. `packageManager`와 README의 npm 버전이 같은지, 루트에 `volta.npm`이 없는지, 하위 `package.json`이 루트를 이어받는지도 확인한다. 최신 버전인지 조회하지 않으며 실제 설치된 버전도 확인하지 않는다.
 - 구문 분석은 기존 잠금 파일로 설치되는 Babel parser를 사용한다. 의존성 변경 시 설치 결과와 경계 검사를 같이 확인한다.
 
+## 하위 의존성의 버전 고정
+
+직접 의존성을 올려도 하위 의존성의 보안 경보가 닫히지 않으면 루트 [package.json](../package.json)의 [`overrides`](https://docs.npmjs.com/cli/v11/configuring-npm/package-json#overrides)에 그 패키지를 요청하는 부모를 키로 두고 정확한 버전을 적는다. 트리 전체에 적용하는 항목은 만들지 않는다. 현재 고정한 버전과 삭제할 조건은 [12월 30일 이력](history/2026-12-30.md#f1-의존성-보안-경보)에 있다.
+
+- npm 11.21.3은 잠금 파일에 이미 있는 항목에 `overrides`를 적용하지 않으며, `npm install`과 `npm ci`는 이 불일치를 알리지 않고 성공한다. `overrides`를 추가하거나 고치거나 지울 때는 `package-lock.json`에서 대상 패키지와, 대상에서 워크스페이스의 직접 의존성까지 이르는 부모 항목을 모두 지운 뒤 `npm install --package-lock-only`를 실행한다. 부모 항목을 남기면 대상이 잠금 파일에서 빠져 `npm audit`이 0건으로 잘못 나온다.
+- `npm ci` 뒤에 `npm ls <패키지> --all`로 실제 버전을 확인하고 `npm audit`을 실행한다. 잠금 파일에서 대상과 무관한 패키지의 버전이 바뀌지 않았는지도 확인한다.
+
 ## 요구사항과 회귀 검사
 
 아래 행은 [검사](../scripts/harness/harness.test.mjs)가 읽는다. ID는 원문과 테스트 이름 양쪽에 남긴다. 행이 있다는 사실만으로 제품 검증이 끝난 것은 아니다. 미병합 작업은 [개발 인계](development.md)에 두고 병합할 때 해당 행을 추가한다.
