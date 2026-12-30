@@ -525,3 +525,45 @@ cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-rec
 "$out/sanitized"
 xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station_loop.c -o "$out/station_loop.o"
 ```
+
+## 인쇄 전송 기한과 상태 응답의 출처
+
+[장치 어댑터](main/station_adapter.c)는 [한 작업](#스테이션의-단일-작업-처리)을 실행할 때 [장치 함수](main/station_adapter.h)를 사용한다. 프린터 한 대에 태스크 하나와 `StationDevice` 하나를 두고 부팅 때만 보류 상태와 전송 번호를 0으로 초기화한다. 부팅 때 검사한 보류 상태를 매번 인수 직전에 다시 확인한다.
+
+- `station_adapter_token`에 65바이트를 제공한다. 읽기 성공과 실패 모두 반환 전에 전부 지운다. 인수와 보고 직전에 각각 `station_net_ready`가 거짓이면 요청 없이 `TRIAL_UNKNOWN`을 돌려준다. 보고를 보내지 못해도 출력 판정은 유지한다.
+- 작업 ID를 검증하지 못하면 ID 없이 보류한다. 검증한 작업은 장치 보류와 시도 기록이 차례로 커밋돼야 첫 바이트를 보낸다. 새 작업별 보류는 후보 판정 때 한 번 마친다. 이때 해제에 실패해도 반복하지 않는다. 후보가 되지 못한 작업은 `OBS_UNKNOWN`으로 한 번 마치고 보류를 유지한다.
+- 전송 진입 시각부터 3초를 256바이트 이하의 모든 조각이 공유한다. 첫 제출 전 명시적인 거절만 미전송이다. 일부 제출 뒤 거절, 짧은 전송, 분리, 기한에 도달한 완료나 통지 유실은 결과 불명이다. 추가 전송과 수신을 중단하고 준비 상태를 확인한 뒤 시도 보고만 한 번 허용한다.
+- `submit`은 받은 바이트를 장치 전용 버퍼에 복사한다. `poll`은 절대 기한 안에 제어를 돌려주며 전체 길이의 성공 통지에만 `OUT_DONE`을 반환한다. [ESP-IDF v5.5.7의 USB Host](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html)에서는 [진행 중인 전송을 해제할 수 없다](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_host.h#L630-L660). [중단 요청](#e2n-usb-전송-중단) 뒤에도 완료 콜백이 돌아올 때까지 전송 객체와 버퍼, 콜백 상태를 보존한다. 기한이 지나도 덮어쓰기, 재제출, 해제를 금지한다. 늦은 통지는 자원 회수에만 쓴다.
+- `receive`는 IN 전송 한 건을 돌려주며 다음 수신까지 바이트를 보존한다. 그 사이 상태 조회가 나가도 덮어쓰지 않는다. 바이트 포인터가 없는 빈 입력은 시각 확인용이다. 실제 IN마다 번호를 올리며 번호를 다 쓰면 관찰을 중단한다.
+- 초기 상태 조회를 보내지 않는다. 일치하는 `^HV` 또는 잔여 작업이 있는 상태 응답을 받은 뒤에만 기존 10초 기한 안에서 `~HS`를 보낸다. 조회 직전 마지막 IN 번호를 표지로 쓰고 조회 완료 시각을 따로 기록한다. 이전 응답이 남지 않은 단독 통신에서 해당 조회를 마친 뒤 시작한 IN임을 확인한 경우에만 장치가 `source`에 그 표지를 넣는다. 먼저 시작한 수신, 출처가 모호한 버퍼, 늦게 도착한 이전 응답과 구분할 수 없는 데이터에는 0을 넣는다. 도착 순서만으로 표지를 정하지 않는다.
+- 응답은 현재 IN에서 끝난다. 따라서 조회 시각이 일치하고 첫 번호가 조회 직전 번호와 출처가 달랐던 마지막 번호보다 모두 커야 전체 구간을 인정한다. 중간 조각 하나라도 다른 조회에 속하면 후보가 될 수 없다.
+
+### 어댑터 호스트 시험과 교차 컴파일
+
+ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [합성 시험](test/adapter/host.c)은 실제 작업 처리와 시도 순서, 라벨 생성, 응답 파서와 관찰 함수를 사용한다. 저장소와 네트워크, USB, 단조 시계는 대역이다. 교차 컴파일은 SDK 헤더에 필요한 빈 설정 파일만 준비해 개별 목적 파일을 만든다.
+
+```sh
+set -eu
+out=$(mktemp -d)
+node label.mjs 76 "$out/label.h" chalkcut_e2v
+node label-template.mjs "$out/label.h" "$out/station_label_template.h"
+for opt in plain sanitized; do
+    set -- -std=c11 -Wall -Wextra -Werror -Imain -Itest/adapter -Itest/attempt -I"$out"
+    if [ "$opt" = sanitized ]; then set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all; fi
+    cc "$@" test/adapter/host.c main/station_adapter.c main/station_cycle.c main/station_job.c \
+        main/station_label.c main/station_raster.c main/station_reply.c \
+        main/station_observation.c main/station_dispatch.c -o "$out/$opt"
+    "$out/$opt"
+done
+out=$(mktemp -d)
+touch "$out/sdkconfig.h"
+xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out" \
+    -I"$IDF_PATH/components/nvs_flash/include" -I"$IDF_PATH/components/esp_common/include" \
+    -c main/station_adapter.c -o "$out/station_adapter.o"
+```
+
+### 시험 앱에 남은 연결
+
+1. 직렬 입력을 유실과 반향 없이 전달하고 허용된 결과 한 줄과 LF만 기록한다. NVS를 지우지 않고 초기화하고 설정 변경·조회와 토큰 검사를 직렬로 실행한다. 저장 오류가 나면 이번 부팅에는 더 요청하지 않는다.
+2. 부팅 때 같은 `device.hold`를 확인한다. 네트워크 시작 시 부팅 내내 유지할 시각 서버 이름을 제공한다. 외부 인증서 파일이 없으면 빌드를 거부하고, 인증서와 저장한 서버 정보, 신뢰한 무늬 목록과 전용 작업 버퍼를 연결한다.
+3. 단조 시계, 실제 USB 제출·완료·수신과 출처 확인을 연결한다. 새 빌드 대상과 파티션 여유, 기존 앱 바이너리의 동일성을 확인한다. 직원 확인과 재발급, 자동 완료는 연결하지 않았다. [실물 대조](T17.md#인쇄-전송-기한과-상태-응답의-출처)는 미실행이다.
