@@ -9,8 +9,6 @@
 #include "trial.h"
 
 static QueueHandle_t events;
-static usb_device_handle_t device;
-static uint8_t address;
 static bool connected(void) { return station_port.in && station_port.out && !station_port.gone; }
 static bool read_byte(uint8_t *b) { return uart_read_bytes(UART_NUM_0, b, 1, 0) == 1; }
 static void open_host(void);
@@ -37,35 +35,11 @@ static void daemon_task(void *arg) {
     for (;;) ESP_ERROR_CHECK(usb_host_lib_handle_events(portMAX_DELAY, &flags));
 }
 
-static void event(const usb_host_client_event_msg_t *msg, void *arg) {
-    if (msg->event == USB_HOST_CLIENT_EVENT_NEW_DEV) address = msg->new_dev.address;
-    else if (msg->dev_gone.dev_hdl == device) station_port.gone = true;
-}
-
 static void open_host(void) {
     usb_host_client_config_t config = {.max_num_event_msg = 5, .async.client_event_callback = event};
     if (usb_host_install(&(usb_host_config_t){.intr_flags = ESP_INTR_FLAG_LEVEL1}) != ESP_OK ||
         usb_host_client_register(&config, &station_port.client) != ESP_OK ||
         xTaskCreate(daemon_task, "host", 4096, NULL, 5, NULL) != pdPASS) loop.stopped = true;
-}
-
-static bool bind_printer(void) {
-    Printer p = {0};
-    usb_device_info_t info;
-    const usb_config_desc_t *cfg;
-    StationPort *port = &station_port;
-    if (usb_host_device_open(port->client, address, &device) != ESP_OK ||
-        usb_host_device_info(device, &info) != ESP_OK || !zd421((const uint8_t *)info.str_desc_product) ||
-        usb_host_get_active_config_descriptor(device, &cfg) != ESP_OK ||
-        !select_printer(&p, (const uint8_t *)cfg, cfg->wTotalLength) ||
-        usb_host_interface_claim(port->client, device, p.interface, 0) != ESP_OK ||
-        usb_host_transfer_alloc(256, 0, &port->out) != ESP_OK ||
-        usb_host_transfer_alloc(p.in_mps, 0, &port->in) != ESP_OK) return false;
-    port->in->device_handle = port->out->device_handle = device;
-    port->in->bEndpointAddress = p.in;
-    port->in->num_bytes = p.in_mps;
-    port->out->bEndpointAddress = p.out;
-    return true;
 }
 
 static void restart(void) {
@@ -100,11 +74,6 @@ void app_main(void) {
         xTaskCreate(producer, "serial", 3072, NULL, 6, NULL) != pdPASS) return;
 
     while (!lost) {
-        if (station_port.client && !loop.stopped) {
-            esp_err_t err = usb_host_client_handle_events(station_port.client, 0);
-            if ((err != ESP_OK && err != ESP_ERR_TIMEOUT) || (address && !device && !bind_printer()))
-                loop.stopped = true;
-        }
         step(&io);
         if (serial.read == serial.written) vTaskDelay(1);
     }
