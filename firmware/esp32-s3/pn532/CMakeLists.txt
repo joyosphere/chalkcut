@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+set(IDF_TARGET esp32s3)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+if(NOT "$ENV{IDF_VERSION}" STREQUAL "5.5.7")
+    message(FATAL_ERROR "ESP-IDF v5.5.7 required")
+endif()
+idf_build_set_property(MINIMAL_BUILD ON)
+project(pn532_trial)
