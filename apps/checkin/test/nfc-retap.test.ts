@@ -19,6 +19,10 @@ for (const engine of [chromium, webkit]) test(`${engine.name()} mobile retap`, a
   let raw: string, issue: number, path: string, lookup: number, result: object
   await page.route('**/api/**', route => {
     const req = route.request()
+    if (req.url() === origin + '/api/session' && req.method() === 'GET' &&
+      [origin + '/', origin + '/?entrance=station'].includes(req.frame().url())) {
+      return route.fulfill({ status: 401, headers: { 'X-Sign-In': 'enabled' } })
+    }
     if (req.url() === origin + '/api/nfc/issue') {
       calls.push(req.method() === 'POST' && req.postData() === raw && req.headers()['x-checkin-action'] === 'issue'
         && !req.headers().referer ? 'issue' : 'unexpected')
