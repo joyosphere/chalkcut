@@ -320,6 +320,7 @@ async function secondServer(t: TestContext) {
 for (const [name, from, done, cancelled] of [
   ['checkin', '', page + '/sticker', page], ['clips', '?next=clips', '/clips', '/clips'],
   ['home', '?next=home', '/', '/'],
+  ['poster', '?next=poster', '/?entrance=poster', '/?entrance=poster'],
 ]) {
   for (const cancel of [false, true]) {
     test(`B2c: ${name} ${cancel ? 'cancel' : 'success'} after the starting server shuts down`, async t => {
@@ -331,7 +332,8 @@ for (const [name, from, done, cancelled] of [
       attempt.path += from ? '&next=checkin' : '&next=clips';
       const res = await finish(base, attempt);
       assert.equal(res.status, 302);
-      assert.equal(res.headers.get('location'), cancel ? cancelled + '?error=access_denied' : done);
+      const error = cancelled.includes('?') ? '&error=access_denied' : '?error=access_denied';
+      assert.equal(res.headers.get('location'), cancel ? cancelled + error : done);
       const cookie = res.headers.getSetCookie().find(c => c.startsWith('__Host-checkin-session='));
       assert.equal(Boolean(cookie), !cancel);
       const session = await fetch(base + '/api/session', { headers: { cookie: cookie?.split(';')[0] ?? '' } });
@@ -340,6 +342,7 @@ for (const [name, from, done, cancelled] of [
       assert.equal((await finish(base, attempt)).status, 400);
       assert.deepEqual(pendingAtExchange, cancel ? [] : [0]);
       assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
+      assert.equal((await db.query('SELECT FROM sticker_issuances')).rowCount, 0);
     });
   }
 }
@@ -441,9 +444,24 @@ test('a home callback with the wrong browser or at five minutes cannot redirect 
   assert.equal((await db.query('SELECT FROM sessions')).rowCount, 0);
 });
 
+test('poster authentication failure keeps only the destination for a fresh attempt', async () => {
+  const attempt = await begin(base, true, '?next=poster');
+  attempt.path = attempt.path.replace('access_denied', 'server_error') + '&next=clips&error_description=private';
+  const failed = await finish(base, attempt);
+  assert.equal(failed.status, 302);
+  assert.equal(failed.headers.get('location'), '/?entrance=poster&error=login_failed');
+  assert.equal(failed.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(failed.headers.getSetCookie(), ['__Host-checkin-login=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0']);
+  assert.equal((await finish(base, attempt)).status, 400);
+  assert.equal((await db.query('SELECT FROM sessions')).rowCount, 0);
+  assert.equal(await check(await login('?next=poster', '/?entrance=poster')), 204);
+  assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
+  assert.equal((await db.query('SELECT FROM sticker_issuances')).rowCount, 0);
+});
+
 test('a home callback with an unsupported stored destination stops before exchange', async () => {
   const attempt = await begin(base, false, '?next=home');
-  await db.query("UPDATE login_attempts SET destination = 'poster'");
+  await db.query("UPDATE login_attempts SET destination = 'onsite'");
   const res = await finish(base, attempt);
   assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie().length], [400, null, 0]);
   assert.deepEqual(pendingAtExchange, []);
@@ -481,7 +499,8 @@ test('canceling a library login returns to /clips without a session and allows a
 
 test('a start that names any other destination is refused before a login attempt', async () => {
   for (const next of ['?next=https://evil.example', '?next=//evil.example', '?next=/admin', '?next=sticker', '?next=', '?next=clips&next=clips',
-    '?next=home&next=clips', '?next=home&next=home', '?next=poster', '?next=onsite', '?next=/', '?next=constructor']) {
+    '?next=home&next=clips', '?next=home&next=home', '?next=poster&next=poster', '?next=poster&next=home',
+    '?next=/poster', '?next=onsite', '?next=/', '?next=constructor']) {
     const res = await fetch(base + route + next, { redirect: 'manual' });
     assert.equal(await res.text(), '');
     assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie(), res.headers.get('cache-control')],

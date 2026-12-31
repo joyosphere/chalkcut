@@ -7,7 +7,8 @@ import { StickerScan } from '../../checkin/src/features/sticker-registration/sti
 import { page } from './features/entry.css'
 
 const clips = location.pathname === '/clips' || location.pathname === '/clips/'
-const home = location.pathname === '/' && new URLSearchParams(location.search).get('entrance') !== 'qr'
+const entrance = new URLSearchParams(location.search).get('entrance')
+const home = location.pathname === '/' && entrance !== 'qr'
 if (home || clips || location.pathname === checkinPath) {
   if (home) document.title = 'ChalkCut'
   if (clips) document.title = 'ChalkCut · Your clips'
@@ -33,7 +34,8 @@ if (home || clips || location.pathname === checkinPath) {
     if (home && pendingLogout()) return render(h(Home, { masked: true }), document.body)
     // Only consume completion once a visible home can actually check its session.
     signingOut = undefined
-    render(h(SessionEntry, { maskHome: home ? pendingLogout : undefined, openClips: clips ? async (retry: boolean) => {
+    const member = home ? { next: entrance === 'poster' ? 'poster' : 'home', masked: pendingLogout } as const : undefined
+    render(h(SessionEntry, { member, openClips: clips ? async (retry: boolean) => {
       const { mountMemberLibrary } = await import('../../clip-library/src/features/library')
       if (current !== visit) return
       document.body.classList.remove(checkin, entryTheme, page)

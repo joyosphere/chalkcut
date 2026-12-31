@@ -1,6 +1,8 @@
 # 데모 디자인 인계 · 2026-11-22
 index.html은 승인된 화면 8개를 실제 HTML에서 캡처한 로컬 보드다. 각 카드를 누르면 해당 시안이 열린다. 로그인, 스캔, 저장은 실제 서비스를 호출하지 않는다.
 
+[포스터 사전 로그인](../../apps/web/src/features/home.tsx)은 [태그 시안](nfc-prototype/tap/index.html)의 잠금이 풀린 휴대폰과 홀드 그림, NFC 표식을 사용한다. 첫 태깅 안내는 **Tap here.**이며 현장에서 다시 태깅할 때의 **Tap again.**과 구분한다.
+
 [격리 출력 안내](../../apps/checkin/src/features/print-guidance/view.tsx)는 [태그 시안](nfc-prototype/tap/index.html)의 프린터와 등 사진, [장애 시안](nfc-prototype/help/index.html)의 느낌표를 사용한다. 완료 화면에서는 스티커를 붙이기 전에 합성 이메일을 대조하도록 안내한다.
 
 별도 자료인 [성수 NFC 정적 비교판](nfc-visual-audit.html)에서는 영상함 네 장면의 차이와 홈·오류 배치안을 비교한다. 승인 원본이나 동작하는 시제품이 아니다. 저장소 루트에서 아래 명령으로 비교 자료만 분리하고 Aside에서 `http://127.0.0.1:8765/docs/design-audit/nfc-visual-audit.html`을 연다. 확인 후 Ctrl+C로 서버를 끝내고 임시 폴더를 정리한다.
