@@ -118,31 +118,55 @@ scenario('K01', 'F5 · no response, expired and unsent', async (p, f, press) => 
   assert.ok(await p.locator('#expired').isVisible())
   await p.locator('#expired').click(); await arrive(p, 'C06')
   await press('스테이션으로 복귀'); await press(tag); await press('미전송'); await arrive(p, 'C07')
-  await press('재태깅'); await arrive(p, 'C07')
-  await press('프린터 복구'); await press('직원: 미전송 확인 및 새 태깅 안내'); await arrive(p, 'K01')
+  assert.equal(await f.locator('main h1').innerText(), 'Please ask the front desk for help.')
+  await press('스테이션으로 복귀'); await arrive(p, 'K01')
   await press(tag); await arrive(p, 'C03')
+  assert.match(await p.locator('output').innerText(), /같은 무늬/)
 })
-for (const path of ['printed', 'failed', 'expired', 'login']) scenario('C03', 'F5 · uncertainty: ' + path, async (p, f, press) => {
+for (const path of ['printed', 'failed', 'expired', 'login']) scenario('C03', 'F5 · same pattern: ' + path, async (p, f, press) => {
   const printed = path !== 'failed'
-  await press('결과 불명'); await arrive(p, 'C08')
-  await press('재태깅')
-  assert.match(await f.locator('output').innerText(), /새 작업 없음 · 영상 귀속 보류/)
+  const marker = () => f.locator('main svg path').getAttribute('d')
+  let original
   if (printed) {
-    await press('직원: 본인 라벨 출력 확인'); await arrive(p, 'C04')
+    await press('출력 확인'); await arrive(p, 'S01')
+    await f.locator('#length').click()
+    original = await marker()
+    await f.locator('#confirm').click(); await arrive(p, 'C04')
     await f.locator('#hasClips').check()
-    await press('다시 태그'); await arrive(p, 'C05')
-    await press('분실·훼손 신고')
-  } else await press('직원: 출력 실패 확인')
-  await press('직원: 재발급 확인 및 안내'); await arrive(p, 'K01')
-  assert.match(await p.locator('output').innerText(), /재발급/)
+    if (path !== 'printed') {
+      assert.ok(await f.getByText('완료 주소 다시 열기').isVisible())
+      await press('완료 주소 다시 열기'); await arrive(p, 'C05')
+      assert.ok(await f.locator('input').isChecked())
+    }
+  } else {
+    await press('결과 불명'); await arrive(p, 'C08')
+    assert.equal(await f.locator('main h1').innerText(), 'Please ask the front desk for help.')
+  }
+  await press(path === 'printed' ? '다시 태그' : '스테이션으로 복귀')
+  assert.equal(new URL(p.url()).hash, '#K01')
+  await arrive(p, 'K01')
   if (path === 'expired') { await p.locator('#expired').click(); await press('스테이션으로 복귀') }
   if (path === 'login') {
     for (const name of ['태그 · 로그인 필요', 'Sign in with Google', '로그인 성공', 'K01 표식 보기']) await press(name)
   }
   await press(tag); await arrive(p, 'C03')
-  assert.equal(await p.locator('output').innerText(), '재발급 · C03')
-  await press('출력 확인'); await f.locator('#confirm').click()
+  assert.match(await p.locator('output').innerText(), /같은 무늬.*C03/)
+  await press('다시 태그')
+  assert.match(await f.locator('#status').innerText(), /접수 1건/)
+  await press('출력 확인'); await arrive(p, 'S01')
+  if (printed) {
+    assert.equal(await marker(), original)
+    assert.equal(await f.locator('main span').textContent(), 'seongsu.climber@example.com')
+  }
+  await f.locator('#confirm').click()
   await press('View clips'); await arrive(p, printed ? 'L02' : 'L01')
+})
+for (const length of ['long', 'short']) scenario('S01', 'C04 · match label: ' + length, async (p, f) => {
+  if (length === 'short') await f.locator('#length').click()
+  const email = await f.locator('main span').textContent()
+  await f.locator('#confirm').click(); await arrive(p, 'C04')
+  assert.ok(await f.getByText(email, { exact: true }).isVisible())
+  assert.deepEqual(await f.locator('main button:visible').allInnerTexts(), ['View clips'])
 })
 scenario('S01', 'S01 · open a separate 100 mm synthetic print sample', async p => {
   const link = p.getByRole('link', { name: '100 mm 견본' })

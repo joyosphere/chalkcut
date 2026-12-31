@@ -10,7 +10,7 @@ main img { width:clamp(88px,26vw,118px); margin-bottom:clamp(30px,8svh,80px) }
 #screen, section { display:flex; flex-direction:column; flex:1; scroll-margin-top:100vh }
 h1 { margin:0 0 22px; font:550 clamp(2.5rem,16vw,5rem)/1 Bodoni,serif; letter-spacing:-.028em; text-wrap:balance; max-width:10ch }
 p { margin:0 0 22px; max-width:36ch; text-wrap:pretty }
-figure { position:relative; margin:auto; width:min(62vw,37svh,320px); aspect-ratio:1; background:url("../../nfc-chalk.webp") left center/200% auto no-repeat }
+figure { max-width:90%; position:relative; margin:auto; width:min(62vw,37svh,320px); aspect-ratio:1; background:url("../../nfc-chalk.webp") left center/200% auto no-repeat }
 figure b { position:absolute; top:3%; right:-5%; width:22%; text-align:center; color:var(--wall); background:#e4dfc9; rotate:8deg; font:700 min(11vw,7svh,56px)/1.18 Bodoni,serif }
 main:has(#C06) { background:var(--wall) }
 #C06 figure { max-width:100%; background:url("../hold.svg") center/contain no-repeat }

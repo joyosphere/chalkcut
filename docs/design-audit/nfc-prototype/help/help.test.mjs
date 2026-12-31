@@ -57,16 +57,15 @@ for (const engine of [chromium, webkit]) describe(engine.name(), () => {
     await moves('L02')
   })
 
-  test('C05 분실·훼손은 직원 확인과 새 태그가 필요하다', async t => {
+  test('C05 분실·훼손은 새 태그로 같은 무늬를 출력한다', async t => {
     const { click, moves, output, p } = await open(t, 'C05')
-    assert.ok(await p.getByText('분실·훼손 신고').isVisible())
-    await click('분실·훼손 신고')
+    assert.deepEqual(await p.locator('#actions button').allTextContents(), ['스테이션으로 복귀'])
     await moves()
-    await click('직원: 재발급 확인 및 안내')
+    await click('스테이션으로 복귀')
     await moves('K01')
     await click('새로 태깅')
     await moves('K01', 'C03')
-    assert.match(await output.innerText(), /이전 발급 종료.*새 무늬.*과거 영상 유지/)
+    assert.match(await output.innerText(), /기존 발급.*같은 무늬.*과거 영상 유지/)
   })
 
   test('C06 만료·타인 사용은 정보 없이 현장으로 돌아간다', async t => {
@@ -89,52 +88,33 @@ for (const engine of [chromium, webkit]) describe(engine.name(), () => {
     await moves('K01', 'C03')
   })
 
-  test('C07 미전송은 복구와 직원 안내 전까지 만료를 유지한다', async t => {
-    const { main, output, click, moves } = await open(t, 'C07')
-    assert.deepEqual(await main.locator('h1').allTextContents(), ['Ask the front desk.'])
-    assert.equal(await main.locator('p').innerText(), 'Your sticker wasn’t sent to the printer. Wait for staff to tell you when to tap again.')
-    assert.match(await output.innerText(), /이전 작업 만료/)
-    await click('재태깅')
-    await click('프린터 복구')
-    await moves()
-    await click('직원: 미전송 확인 및 새 태깅 안내')
-    await moves('K01')
-    await click('새로 태깅')
-    await moves('K01', 'C03')
-  })
+  for (const id of ['C07', 'C08']) {
+    test(id + ' 출력 장애는 같은 데스크 안내를 유지한다', async t => {
+      const { p, main, moves } = await open(t, id)
+      await p.clock.fastForward(60000)
+      await moves()
+      assert.equal(await main.innerText(), 'Please ask the front desk for help.\n!')
+      await p.reload()
+      await moves()
+      assert.equal(await main.locator('h1').innerText(), 'Please ask the front desk for help.')
+    })
 
-  test('C08 불명은 자동 재전송·완료 없이 확인을 기다린다', async t => {
-    const { p, main, moves, click, output } = await open(t, 'C08')
-    await p.clock.fastForward(60000)
-    await moves()
-    assert.deepEqual(await main.locator('h1').allTextContents(), ['Check the printer.'])
-    assert.equal(await main.locator('p').innerText(), 'Ask the front desk to check if your sticker printed. Don’t tap again yet.')
-    await click('재태깅')
-    await moves()
-    assert.match(await output.innerText(), /귀속 보류/)
-    await p.reload()
-    await moves()
-    assert.equal(await main.locator('h1').innerText(), 'Check the printer.')
-  })
+    test(id + ' 좁은 화면에서 두 배 확대해도 안내가 넘치지 않는다', async t => {
+      const { p } = await open(t, id)
+      await p.evaluate(() => { document.documentElement.style.zoom = 2 })
+      assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320)
+    })
 
-  test('C08 본인 출력 확인은 기존 작업으로 복귀한다', async t => {
-    const { p, click, moves, output } = await open(t, 'C08')
-    assert.ok(await p.getByText('직원: 본인 라벨 출력 확인').isVisible())
-    await click('직원: 본인 라벨 출력 확인')
-    await moves('C04')
-    assert.match(await output.innerText(), /기존 작업.*You’re checked in.*Stick it on your back before you climb.*View clips/)
-  })
-
-  test('C08 실패해도 재발급 안내 뒤 새 태깅을 거친다', async t => {
-    const { p, click, moves } = await open(t, 'C08')
-    assert.ok(await p.getByText('직원: 출력 실패 확인').isVisible())
-    await click('직원: 출력 실패 확인')
-    await moves()
-    await click('직원: 재발급 확인 및 안내')
-    await moves('K01')
-    await click('새로 태깅')
-    await moves('K01', 'C03')
-  })
+    test(id + ' 직원 확인 없이 새 태그로만 재출력한다', async t => {
+      const { p, click, moves, output } = await open(t, id)
+      assert.deepEqual(await p.locator('#actions button').allTextContents(), ['스테이션으로 복귀'])
+      await click('스테이션으로 복귀')
+      await moves('K01')
+      await click('새로 태깅')
+      await moves('K01', 'C03')
+      assert.match(await output.innerText(), /기존 발급.*같은 무늬.*과거 영상 유지/)
+    })
+  }
 
   test('C06–C08 초크 그림과 안내에는 화면 버튼이 없다', async t => {
     const { p, main } = await open(t, 'C06')
