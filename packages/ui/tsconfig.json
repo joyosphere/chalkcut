@@ -4,5 +4,5 @@
     "moduleResolution": "Bundler", "target": "ES2022", "lib": ["ES2022", "DOM"],
     "jsx": "react-jsx", "jsxImportSource": "preact"
   },
-  "include": ["src", "tests", "../../apps/web/src", "../../apps/checkin/src/features/label-station"]
+  "include": ["src", "tests", "../../apps/web/src", "../../apps/checkin/src/features/label-station", "../../apps/checkin/src/features/print-guidance"]
 }

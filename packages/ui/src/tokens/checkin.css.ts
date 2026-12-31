@@ -27,6 +27,15 @@ const [entryTheme, entryContract] = createTheme({
   hero: `550 min(16.7vw,12.8dvh)/.95 ${bodoni},Georgia`, mobileTitle: `530 16.8cqw/.92 ${bodoni},Georgia`,
   instruction: `600 min(5.3vw,4.5dvh)/1.02 ${sans},sans-serif`, caption: `4.2cqw/1.15 ${sans},sans-serif`,
   dialog: `16px/1.42 ${sans},sans-serif`, dialogTitle: `600 25px/1.08 ${sans},sans-serif`,
+  print: {
+    wall: '#0a0b09', gap: 'clamp(16px,3svh,32px)', headerGap: '10px',
+    inset: 'max(22px,env(safe-area-inset-top)) max(min(5.8vw,32px),env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(min(5.8vw,32px),env(safe-area-inset-left))',
+    body: `500 1.0625rem/1.4 ${sans},sans-serif`, header: `700 .875rem/1.4 ${sans},sans-serif`,
+    title: `550 clamp(2.5rem,16cqw,5rem)/1 ${bodoni},serif`, tracking: '-.028em',
+    muted: '#c7cabb', copyGap: '-8px', button: `700 1.25rem/1.4 ${sans},sans-serif`, buttonInset: '16px 10px',
+    mark: `700 min(11vw,7svh,56px)/1.18 ${bodoni},serif`, top: '3%', right: '-5%', logoGap: 'clamp(30px,8svh,80px)',
+    printer: 'url(/checkin/nfc-chalk.webp) left center/200% auto no-repeat',
+  },
   notice: {
     column, inset: `26px ${gutter} max(26px,env(safe-area-inset-bottom))`, scroll: '8px',
     wall: 'linear-gradient(90deg,#121310a6,transparent), radial-gradient(circle,#030403 1.5px,#31332c 2px 3px,transparent 3.4px) 10px 12px / 46px 46px #121310',
