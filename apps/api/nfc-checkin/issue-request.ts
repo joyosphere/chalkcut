@@ -74,7 +74,10 @@ export function installNfcTrial(server: FastifyInstance, context: Context, trial
     if (typeof body !== 'string' || !/^[a-f0-9]{64}$/.test(body)) return reply.code(400).send();
     const tokenHash = createHash('sha256').update(body).digest('hex');
     const result = await request(tokenHash, headers.cookie);
-    if (simulation && typeof result !== 'number') reply.header('Location', guidance + '?jobId=' + result.jobId);
+    if (simulation && typeof result !== 'number') {
+      reply.header('Location', guidance + '?jobId=' + result.jobId);
+      if (result.outcome === 'duplicate') return reply.code(200).send();
+    }
     return reply.code(typeof result === 'number' ? result : status[result.outcome]).send();
   });
 

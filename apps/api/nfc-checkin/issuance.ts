@@ -13,7 +13,7 @@ type VerifiedTap = {
   bind?: (jobId: string) => () => void;
 };
 type IssuanceOutcome = 'created' | 'reprint' | 'used' | 'duplicate' | 'exhausted' | 'retry';
-type JobOutcome = Exclude<IssuanceOutcome, 'created' | 'reprint'> | { outcome: 'created' | 'reprint'; jobId: string };
+type JobOutcome = Exclude<IssuanceOutcome, 'created' | 'reprint'> | { outcome: 'created' | 'reprint' | 'duplicate'; jobId: string };
 type WasClaimed = (jobId: string) => boolean | Promise<boolean>;
 
 export async function issueNfc(db: pg.Pool, tap: VerifiedTap, wasClaimed?: WasClaimed): Promise<IssuanceOutcome> {
@@ -29,7 +29,7 @@ export async function issueNfcJob(db: pg.Pool, tap: VerifiedTap, wasClaimed?: Wa
     // Match 0011's print_jobs → tap_grants order without blocking other issuers.
     await client.query('LOCK TABLE print_jobs IN ROW EXCLUSIVE MODE');
     const outcome = await record(client, tap, wasClaimed);
-    if (typeof outcome !== 'string') unbind = tap.bind?.(outcome.jobId);
+    if (typeof outcome !== 'string' && outcome.outcome !== 'duplicate') unbind = tap.bind?.(outcome.jobId);
     await client.query(outcome === 'exhausted' ? 'ROLLBACK' : 'COMMIT');
     return outcome;
   } catch (error) {
@@ -59,7 +59,7 @@ async function record(db: pg.PoolClient, tap: VerifiedTap, readClaim?: WasClaime
     const jobs = await db.query<{ id: string }>('SELECT id FROM print_jobs WHERE issuance_id = $1', [issuance.id]);
     if (!jobs.rowCount) return 'duplicate';
     for (const job of jobs.rows) {
-      if (!await wasClaimed(job.id)) return 'duplicate';
+      if (!await wasClaimed(job.id)) return { outcome: 'duplicate', jobId: job.id };
     }
     const job = await db.query(`INSERT INTO print_jobs (issuance_id, reprint_grant_id, requested_at)
       VALUES ($1, $2, $3) RETURNING id`,

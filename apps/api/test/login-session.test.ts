@@ -1368,9 +1368,9 @@ const guidance = '/api/nfc/print-guidance?jobId=';
 async function guidanceTrial(t: TestContext) {
   const trial = await queuedTrial(t), cookie = await member();
   trial.verifiedEmails.set(await memberA(), 'member@example.invalid');
-  async function issueJob(session = cookie, expected = 201) {
+  async function issueJob(session = cookie, expected = 201, body = trial.touch()) {
     const headers = { cookie: session, origin: options.login.origin.origin, 'x-checkin-action': 'issue' };
-    const res = await fetch(trial.url, { method: 'POST', headers, body: trial.touch() });
+    const res = await fetch(trial.url, { method: 'POST', headers, body });
     assert.deepEqual([res.status, res.headers.get('cache-control'), await res.text()], empty(expected));
     return res.headers.get('location');
   }
@@ -1383,13 +1383,28 @@ async function guidanceTrial(t: TestContext) {
 }
 
 test('Trial guidance: only a committed job returns its own relative location', async t => {
-  const { issueJob, receive, cookie } = await guidanceTrial(t);
+  const { issueJob, receive, cookie, touch } = await guidanceTrial(t);
   for (const expected of [1, 2]) {
     const location = await issueJob();
-    assert.equal(await issueJob(cookie, 409), null);
+    const fresh = touch();
+    assert.equal(await issueJob(cookie, 200, fresh), location);
+    assert.equal(await issueJob(cookie, 409, fresh), null);
     assert.equal(location, guidance + JSON.parse((await receive()).text).jobId);
     await ledger(expected * 2, 1, expected);
   }
+});
+
+test('Trial guidance: a pending retap keeps the original email binding', async t => {
+  const { issueJob, verifiedEmails, receive, report, get } = await guidanceTrial(t);
+  const path = required(await issueJob());
+  verifiedEmails.clear();
+  assert.equal(await issueJob(undefined, 200), path);
+  const job = JSON.parse((await receive()).text).jobId;
+  await report(job, 'start');
+  now += 3;
+  await report(job, clean(job));
+  assert.deepEqual(await get(path), [200, 'no-store', JSON.stringify({ status: 'printed', email: 'member@example.invalid' })]);
+  await ledger(2, 1, 1);
 });
 
 test('Trial guidance: only the current owner can poll without renewal or disclosure', async t => {
@@ -1554,12 +1569,12 @@ test('Trial queue: one connection handles pending taps and same-marker reprints 
   const { post, touch, receive, nfcTrial } = await queuedTrial(t, pool), cookie = await member();
   assert.deepEqual(await post(cookie, touch()), empty(201));
   const pending = touch();
-  assert.deepEqual(await post(cookie, pending), empty(409));
+  assert.deepEqual(await post(cookie, pending), empty(200));
   const original = JSON.parse((await receive()).text);
   assert.deepEqual(await post(cookie, pending), empty(409));
   nfcTrial.markers.length = 0;
   assert.deepEqual(await post(cookie, touch()), empty(201));
-  assert.deepEqual(await post(cookie, touch()), empty(409));
+  assert.deepEqual(await post(cookie, touch()), empty(200));
   await ledger(4, 1, 2);
   const reprint = JSON.parse((await receive()).text);
   assert.notEqual(reprint.jobId, original.jobId);
@@ -1580,7 +1595,7 @@ test('Trial queue: a claim outside the assigned printer does not release a pendi
   assert.deepEqual(await post(cookie, touch()), empty(201));
   assert.equal((await receive()).status, 200);
   await db.query('UPDATE station_trial.claims SET printer_id = uuidv7()');
-  assert.deepEqual(await post(cookie, touch()), empty(409));
+  assert.deepEqual(await post(cookie, touch()), empty(200));
   await ledger(2, 1, 1);
 });
 
@@ -1594,7 +1609,7 @@ test('Trial queue: concurrent members take distinct positions and keep one pendi
   const requests = await overlap('LOCK TABLE station_trial.queue IN SHARE MODE',
     () => [post(first, touch()), post(second, touch()), post(first, touch()), post(second, touch())]);
   const results = await Promise.all(requests);
-  for (const i of [0, 1]) assert.deepEqual([results[i], results[i + 2]].sort(), [empty(201), empty(409)]);
+  for (const i of [0, 1]) assert.deepEqual([results[i], results[i + 2]].sort(), [empty(200), empty(201)]);
   await ledger(6, 2, 4);
   const reprints = [JSON.parse((await receive()).text), JSON.parse((await receive()).text)];
   assert.deepEqual(reprints.map(job => job.markerBits).sort(), originals.map(job => job.markerBits).sort());
