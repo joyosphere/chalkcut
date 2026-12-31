@@ -2,6 +2,7 @@ import { h, render } from 'preact'
 import { checkin, entryTheme } from '@chalkcut/ui/themes/checkin'
 import { panel } from './panel.css'
 import { checkinPath, Entrance, SessionEntry } from './features/entry'
+import { Home } from './features/home'
 import { StickerScan } from '../../checkin/src/features/sticker-registration/sticker-scan'
 import { page } from './features/entry.css'
 
@@ -11,17 +12,22 @@ if (home || clips || location.pathname === checkinPath) {
   if (home) document.title = 'ChalkCut'
   if (clips) document.title = 'ChalkCut · Your clips'
   let away = false
-  let signingOut = false
+  let signingOut: boolean | undefined
+  function pendingLogout() {
+    if (signingOut !== undefined) return signingOut
+    try { return document.cookie.split('; ').includes('chalkcut-home-sign-out=1') } catch { return true }
+  }
   let current: symbol | undefined
   function leave() {
     current = undefined
     render(null, document.body)
   }
   function enter() {
-    if (current || away || signingOut || ((clips || home) && document.hidden)) return
+    if (current || away || ((clips || home) && document.hidden)) return
     const visit = Symbol()
     current = visit
     document.body.className = [checkin, entryTheme, page].join(' ')
+    if (home && pendingLogout()) return render(h(Home, { masked: true }), document.body)
     render(h(SessionEntry, { home, openClips: clips ? async (retry: boolean) => {
       const { mountMemberLibrary } = await import('../../clip-library/src/features/library')
       if (current !== visit) return
@@ -31,14 +37,15 @@ if (home || clips || location.pathname === checkinPath) {
       if (retry && heading) { heading.tabIndex = -1; heading.focus() }
     } : undefined }), document.body)
   }
-  addEventListener('pagehide', () => { away = true; leave() })
+  addEventListener('pagehide', () => { away = true; signingOut = undefined; leave() })
   addEventListener('pageshow', event => { if (event.persisted) { away = false; enter() } })
   if (home) {
     const tabs = new BroadcastChannel('chalkcut-sign-out')
     tabs.onmessage = ({ data }) => {
+      if (away) return
       leave()
       signingOut = Boolean(typeof data === 'string' ? data : data?.to || data?.fallback)
-      if (!signingOut) enter()
+      enter()
     }
     addEventListener('blur', leave)
     addEventListener('focus', enter)

@@ -17,10 +17,14 @@ function SignIn({ start }: { start: string }) {
   </>
 }
 
-export function Home({ authStart }: { authStart?: string }) {
+function ViewClips() {
+  return <a class={css.clips} href="/clips">View clips</a>
+}
+
+export function Home({ authStart, masked }: { authStart?: string; masked?: boolean }) {
   return <main class={css.screen}>
     <header class={css.header}><img class={css.logo} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" /></header>
-    {authStart ? <SignIn start={authStart} /> : <Welcome />}
+    {masked ? <ViewClips /> : authStart ? <SignIn start={authStart} /> : <Welcome />}
   </main>
 }
 
@@ -47,7 +51,7 @@ function Welcome() {
   const gym = visit?.lastGym?.replace(/^theclimb-/, 'the-climb-').replaceAll('-', ' ').replace(/\b\w/g, c => c.toUpperCase())
   return <>
     <h1 class={css.title}>{gym ? 'Welcome back.' : 'Welcome.'}</h1>
-    <a class={css.clips} href="/clips">View clips</a>
+    <ViewClips />
     <Summary visit={visit} gym={gym} />
   </>
 }
