@@ -187,6 +187,15 @@ Google 로그인 실패 응답은 본문이 없고 `Cache-Control: no-store`다.
 회원을 선택해야 `urn:chalkcut:dev-login` issuer로 `resolveVerifiedAccount`와 서비스 세션 발급을 거친다. 잘못된 회원 값은 400이고, 루프백이 아닌 연결은 404다.
 `npm test`의 개발용 로그인 시험은 Chromium(http)과 WebKit(임시 인증서의 https 프록시)으로 쿠키 저장과 등록을 확인하며, Playwright 브라우저와 `openssl`이 필요하다.
 
+### 회원 홈 조회
+
+`GET /api/home`은 세션에서 확인한 회원의 [최근 방문과 미리보기](../../docs/nfc-checkin-prd.md#사용자-여정)를 반환한다. 조회로 세션을 연장하거나 인쇄를 요청하지 않는다. 모든 응답은 `Cache-Control: no-store`를 사용한다. 유효한 회원 세션이 없으면 401, 조회에 실패하면 500이며 두 경우 모두 본문을 비운다.
+
+- 방문 기록이 없으면 200과 `{"lastGym":null,"previews":[]}`를 반환한다. [D11](../../docs/history/decisions.md#2026-12-23)에 따라 영상 유무로 방문을 추정하지 않는다.
+- 방문 기록은 회원 ID가 일치하는 QR 등록과 NFC 발급이다. 조회 시각까지 기록된 유효한 등록·발급 시각 중 가장 최근 암장의 `slug`를 `lastGym`에 담는다. 이전 `owner` 문자열만 있는 등록은 제외한다. 발급 기록만으로 실제 출력을 확인할 수는 없다.
+- 방문한 회원에게는 암장과 방문일에 관계없이 영상함에 보이는 최신 카드 두 건까지 `previews`에 담는다. 각 카드에는 `id`와 `status`(`preparing` 또는 `ready`)만 있다. 썸네일만 저장된 지 1시간, 원본이 저장된 지 168시간이 되면 각각 제외한다. 카드가 없어도 최근 암장은 유지한다.
+- [썸네일 요청](#회원용-클립-미디어)마다 접근 권한을 다시 확인한다. **View clips**를 누를 때는 `GET /api/clips`로 다시 조회한다.
+
 ### 회원용 클립 미디어
 
 같은 출처에서 `GET` 또는 `HEAD /api/clips/media?use=thumbnail&id=...`를 요청한다. `id`는 목록에서 받은 클립 ID를 URL 인코딩한 값이다.

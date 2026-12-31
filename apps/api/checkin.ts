@@ -147,11 +147,35 @@ class SessionController {
   }
 }
 
+async function memberHome({ db, now }: Registration, userId: string) {
+  const { rows: [visit] } = await db.query<{ slug: string }>(
+    `SELECT g.slug FROM (
+       SELECT gym_id, registered_at AS visited_at FROM sticker_claims WHERE owner_user_id = $1
+       UNION ALL
+       SELECT gym_id, issued_at FROM sticker_issuances WHERE user_id = $1
+     ) v JOIN gyms g ON g.id = v.gym_id
+     WHERE isfinite(v.visited_at) AND v.visited_at <= $2
+     ORDER BY v.visited_at DESC, g.slug ASC LIMIT 1`,
+    [userId, now()],
+  );
+  if (!visit) return { lastGym: null, previews: [] };
+  const clips = await listMemberClips({ db, now }, userId);
+  const previews = clips.slice(0, 2).map(({ id, status }) => ({ id, status }));
+  return { lastGym: visit.slug, previews };
+}
+
 @Controller('api')
 @UseGuards(IdentityGuard)
 @UseFilters(SessionFailure)
 class MemberClipsController {
   constructor(@Inject(OPTIONS) private readonly options: Registration) {}
+  @Get('home')
+  @Header('Cache-Control', 'no-store')
+  async home(@Req() req: Request) {
+    if (req.owner.source !== 'session') throw new UnauthorizedException();
+    return memberHome(this.options, req.owner.userId);
+  }
+
   @Get('clips')
   @Header('Cache-Control', 'no-store')
   async list(@Req() req: Request) {
