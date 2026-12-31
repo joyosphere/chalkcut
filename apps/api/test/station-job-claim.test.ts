@@ -56,9 +56,12 @@ beforeEach(async () => {
 
 const claim = (binding = entry) => trialStationClaim(db, () => [binding])(request());
 const expected = () => ({ jobId: first, markerBits: '1111', dictionaryVersion: 'trial' });
+const expectedSecond = () => ({ jobId: second, markerBits: '0001', dictionaryVersion: 'trial' });
 
-test('E3S returns only the first synthetic job for the authenticated printer', async () => {
+test('E3S delivers jobs in queue order without reports until the queue is empty', async () => {
   assert.deepEqual(await claim(), expected());
+  assert.deepEqual(await claim(), expectedSecond());
+  assert.equal(await claim(), undefined);
 });
 
 test('E3S denies a wrong token before handing out a job', async () => {
@@ -80,9 +83,11 @@ test('E3S denies the old token after rotation and accepts the replacement', asyn
   let current = entry;
   const receive = trialStationClaim(db, () => [current]);
   assert.equal(await receive(request(replacement)), 'denied');
+  assert.deepEqual(await receive(request()), expected());
   current = { ...entry, tokenHash: hash(replacement) };
   assert.equal(await receive(request()), 'denied');
-  assert.deepEqual(await receive(request(replacement)), expected());
+  assert.deepEqual(await receive(request(replacement)), expectedSecond());
+  assert.equal(await receive(request(replacement)), undefined);
 });
 
 test('E3S refuses another printer even with forged routing fields', async () => {
@@ -106,24 +111,37 @@ test('E3S refuses a mismatched ledger gym', async () => {
   assert.equal(await claim(), undefined);
 });
 
-test('E3S commits the job and printer hold before returning', async () => {
+test('E3S commits the job and printer binding before returning', async () => {
   assert.deepEqual(await claim(), expected());
   assert.deepEqual((await db.query('SELECT * FROM station_trial.claims')).rows,
     [{ job_id: first, printer_id: entry.printerId, station_id: entry.stationId, gym_id: entry.gymId, ledger_id: gym }]);
 });
 
 test('E3S delivers once across twenty concurrent claims', async () => {
+  await db.query('DELETE FROM station_trial.queue WHERE job_id = $1', [second]);
   const results = await Promise.all(Array.from({ length: 20 }, () => claim()));
   assert.deepEqual(results.filter(Boolean), [expected()]);
   assert.equal((await db.query('SELECT FROM station_trial.claims')).rowCount, 1);
+});
+
+test('E3S delivers both jobs exactly once across two concurrent claims and later requests', async () => {
+  const jobs = (await Promise.all([claim(), claim()])).filter(Boolean);
+  if (jobs.length === 1) {
+    assert.deepEqual(jobs, [expected()]);
+    assert.deepEqual(await claim(), expectedSecond());
+  } else {
+    assert.deepEqual(new Set(jobs), new Set([expected(), expectedSecond()]));
+  }
+  assert.equal(await claim(), undefined);
 });
 
 test('E3S never repeats a lost response after restarting the receiver', async () => {
   await claim();
   await db.end();
   db = connect();
+  assert.deepEqual(await claim(), expectedSecond());
   assert.equal(await claim(), undefined);
-  assert.equal((await db.query('SELECT FROM station_trial.claims')).rowCount, 1);
+  assert.equal((await db.query('SELECT FROM station_trial.claims')).rowCount, 2);
 });
 
 test('E3S blocks a duplicate job even if reassigned to a different printer', async () => {
@@ -134,16 +152,13 @@ test('E3S blocks a duplicate job even if reassigned to a different printer', asy
   assert.equal(await claim({ ...entry, printerId: other }), undefined);
 });
 
-test('E3S keeps a C08 printer on hold for the next member but not its peer', async () => {
-  await db.query('INSERT INTO station_trial.claims VALUES ($1, $2, $3, $4, $5)',
-    [first, entry.printerId, randomUUIDv7(), entry.gymId, gym]);
-  await db.query('DELETE FROM station_trial.queue WHERE job_id = $1', [first]);
-  assert.equal(await claim(), undefined);
+test('E3S does not consume jobs assigned to another printer', async () => {
   const other = randomUUIDv7();
   await db.query('INSERT INTO station_trial.printers VALUES ($1, $2)', [other, entry.gymId]);
-  await db.query('UPDATE station_trial.queue SET printer_id = $1', [other]);
-  assert.deepEqual(await claim({ ...entry, printerId: other }),
-    { jobId: second, markerBits: '0001', dictionaryVersion: 'trial' });
+  await db.query('UPDATE station_trial.queue SET printer_id = $1 WHERE job_id = $2', [other, first]);
+  assert.deepEqual(await claim(), expectedSecond());
+  assert.equal(await claim(), undefined);
+  assert.deepEqual(await claim({ ...entry, printerId: other }), expected());
 });
 
 test('E3S returns no job when the claim cannot be stored', async () => {
@@ -187,13 +202,13 @@ async function protectedRows() {
     (await db.query(`SELECT to_jsonb(t) AS data FROM ${table} t ORDER BY data`)).rows));
 }
 
-test('E3R records only the claimed job and preserves the ledger and printer hold', async () => {
+test('E3R records only the claimed job and preserves the ledger and next job', async () => {
   assert.deepEqual(await claim(), expected());
   const before = await protectedRows();
   assert.equal(await report(), 'recorded');
   assert.deepEqual(await attempts(), [{ job_id: first }]);
   assert.deepEqual(await protectedRows(), before);
-  await db.query('DELETE FROM station_trial.queue WHERE job_id = $1', [first]);
+  assert.deepEqual(await claim(), expectedSecond());
   assert.equal(await claim(), undefined);
 });
 
@@ -314,6 +329,7 @@ test('E3R preserves the first receipt after response loss and receiver restart',
   assert.equal(await report(), 'denied');
   assert.deepEqual(await attempts(), [{ job_id: first }]);
   assert.deepEqual(await protectedRows(), before);
+  assert.deepEqual(await claim(), expectedSecond());
   assert.equal(await claim(), undefined);
 });
 
@@ -344,6 +360,7 @@ test('E3H refuses untrusted TLS before a claim', async t => {
 const empty = (status: number) => ({ status, text: '', cache: 'no-store', type: undefined });
 
 test('E3H hands out only one JSON job across concurrent claims', async t => {
+  await db.query('DELETE FROM station_trial.queue WHERE job_id = $1', [second]);
   const { send } = await openStation(t);
   const replies = await Promise.all(Array.from({ length: 10 }, () => send(receivePath)));
   const jobs = replies.filter(reply => reply.status === 200);
@@ -355,7 +372,7 @@ test('E3H hands out only one JSON job across concurrent claims', async t => {
   assert.equal((await db.query('SELECT FROM station_trial.claims')).rowCount, 1);
 });
 
-test('E3H acknowledges one concurrent receipt and keeps the hold', async t => {
+test('E3H acknowledges one concurrent receipt and preserves the claim', async t => {
   await claim();
   const before = await protectedRows();
   const { send } = await openStation(t);
@@ -442,19 +459,21 @@ for (const action of ['claim', 'attempt']) {
     assert.deepEqual(args, [JSON.stringify({ route: '/trial/' + action, error: 'DatabaseError' })]);
   });
 
-  test(`E3H keeps the printer on hold after losing the ${action} response`, async t => {
+  test(`E3H delivers the next job after losing the ${action} response and reopening the server`, async t => {
     await prepare();
     const { server, send } = await openStation(t);
     server.prependOnceListener('request', (_, res) => {
       t.mock.method(res, 'end', () => res.destroy());
     });
     await assert.rejects(send(path()), { code: 'ECONNRESET' });
+    await new Promise<void>(resolve => server.close(() => resolve()));
     const next = await openStation(t);
     assert.deepEqual((await db.query('SELECT job_id FROM station_trial.claims')).rows, [{ job_id: first }]);
-    assert.deepEqual(await next.send(receivePath), empty(204));
+    const reply = await next.send(receivePath);
+    assert.equal(reply.status, 200);
+    assert.deepEqual(JSON.parse(reply.text), expectedSecond());
     if (action === 'attempt') assert.deepEqual(await next.send(reportPath()), empty(403));
     assert.deepEqual(await attempts(), action === 'claim' ? [] : [{ job_id: first }]);
-    await db.query('DELETE FROM station_trial.queue WHERE job_id = $1', [first]);
     assert.deepEqual(await next.send(receivePath), empty(204));
   });
 }
