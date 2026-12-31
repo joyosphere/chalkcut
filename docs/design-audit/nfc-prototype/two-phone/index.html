@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ChalkCut · 두 휴대폰 시뮬레이션</title>
+<link rel="stylesheet" href="../demo/demo.css">
+<style>
+  button { cursor: pointer }
+  [aria-pressed=true] { color: #d4ff27; text-decoration: underline }
+  #tap { background: #d4ff27; color: #0a0b09 }
+  #auth:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; width: 100%; background: #20221e }
+  #success { color: #d4ff27 }
+  footer { text-align: center; padding: 6px }
+  ol { margin: auto; width: fit-content; max-height: 4.5em; overflow: auto; line-height: 1.5; padding-left: 2em }
+</style>
+<nav aria-label="가상 스테이션">
+  <output>로컬에서만 실행할 수 있습니다.</output>
+  <button id="A" disabled>A · iPhone 16 Pro</button>
+  <button id="B" disabled>B · Android</button>
+  <button id="tap" disabled>Simulate tap</button>
+  <div id="auth" hidden>
+    <span></span>
+    <button id="success" disabled>로그인 성공</button>
+    <button id="cancel" disabled>취소</button>
+  </div>
+</nav>
+<main></main>
+<footer>가상 출력 기록<ol aria-live="polite"></ol></footer>
+<script type="module" src="two-phone.js"></script>
+</html>
