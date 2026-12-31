@@ -47,6 +47,9 @@ const lifetimeSeconds = 300;
 const cookieAttrs = 'Path=/; Secure; HttpOnly; SameSite=Lax';
 
 type LoginDestination = NonNullable<ReturnType<typeof loginDestination>>;
+type LoginResult =
+  | { destination: LoginDestination; sessionCookie?: string | string[] }
+  | { failure: LoginDiagnostic; destination?: LoginDestination };
 
 const failureStatus = {
   invalid: 400,
@@ -133,12 +136,15 @@ class GoogleLogin implements SignInAvailability {
     if (!handle) return;
     return { location, handle };
   }
-  async finish(handles: string[], params: URLSearchParams): Promise<{ destination: LoginDestination; sessionCookie?: string | string[] } | LoginDiagnostic> {
+  async finish(handles: string[], params: URLSearchParams): Promise<LoginResult> {
     const attempt = await this.options.attempts.consume(handles, params.getAll('state'));
-    if (!attempt) return { outcome: 'invalid', reason: 'transaction' };
+    // The database may allow destinations this server does not handle yet.
+    if (!attempt || !Object.hasOwn(destinations, attempt.destination)) {
+      return { failure: { outcome: 'invalid', reason: 'transaction' } };
+    }
     const destination = destinations[attempt.destination];
     // The library calls these unsupported flows, but only a forged callback carries them here.
-    if (params.has('id_token') || params.has('token')) return { outcome: 'invalid', reason: 'validation' };
+    if (params.has('id_token') || params.has('token')) return { destination, failure: { outcome: 'invalid', reason: 'validation' } };
     const url = new URL(route + '/callback', this.options.origin);
     url.search = params.toString();
     const exchange = await authorizationCodeGrant(this.options.config, url, {
@@ -147,14 +153,14 @@ class GoogleLogin implements SignInAvailability {
       tokens => ({ claims: tokens.claims() }),
       (error: unknown) => ({ failure: classify(error, params) }),
     );
-    if ('failure' in exchange) return exchange.failure === 'cancelled' ? { destination } : exchange.failure;
+    if ('failure' in exchange) return exchange.failure === 'cancelled' ? { destination } : { destination, failure: exchange.failure };
     const { claims } = exchange;
-    if (!claims?.sub) return { outcome: 'invalid', reason: 'validation' };
+    if (!claims?.sub) return { destination, failure: { outcome: 'invalid', reason: 'validation' } };
     try {
       const identity = { issuer: claims.iss, subject: claims.sub };
       return { sessionCookie: await this.options.verified(identity, verifiedEmail(claims)), destination };
     } catch {
-      return { outcome: 'error', reason: 'identity_delivery' };
+      return { destination, failure: { outcome: 'error', reason: 'identity_delivery' } };
     }
   }
 }
@@ -190,8 +196,12 @@ class GoogleLoginController {
     const handles = cookies?.map(c => c.slice(cookieName.length + 1)) ?? [];
     const query = new URL(req.url, 'https://checkin.invalid').searchParams;
     const result = await this.login.finish(handles, query);
-    if ('outcome' in result) return fail(res, this.options.report, result);
+    if ('failure' in result && result.destination?.next !== 'home') return fail(res, this.options.report, result.failure);
     res.header('Cache-Control', 'no-store').header('Set-Cookie', cookieName + '=; ' + cookieAttrs + '; Max-Age=0');
+    if ('failure' in result) {
+      this.options.report(result.failure);
+      return res.redirect(destinations.home.failed, 302);
+    }
     if (!result.sessionCookie) return res.redirect(result.destination.canceled, 302);
     return res.header('Set-Cookie', result.sessionCookie).redirect(result.destination.done, 302);
   }

@@ -65,6 +65,7 @@ async function begin(at: string, cancel = false, from = '') {
   const start = await fetch(at + route + from, { redirect: 'manual' });
   assert.equal(start.status, 302, 'login begins in the configured check-in app');
   const location = new URL(required(start.headers.get('location')));
+  assert.equal(location.searchParams.get('scope'), 'openid email');
   assert.equal(location.searchParams.get('redirect_uri'), new URL(`${route}/callback`, options.login.origin).href);
   const back = cancel ? new URL(required(location.searchParams.get('redirect_uri'))) :
     new URL(required((await fetch(location, { redirect: 'manual' })).headers.get('location')));
@@ -314,6 +315,7 @@ async function secondServer(t: TestContext) {
 
 for (const [name, from, done, cancelled] of [
   ['checkin', '', page + '/sticker', page], ['clips', '?next=clips', '/clips', '/clips'],
+  ['home', '?next=home', '/', '/'],
 ]) {
   for (const cancel of [false, true]) {
     test(`B2c: ${name} ${cancel ? 'cancel' : 'success'} after the starting server shuts down`, async t => {
@@ -333,6 +335,7 @@ for (const [name, from, done, cancelled] of [
         [cancel ? 401 : 204, cancel ? 'enabled' : null, 'no-store', '']);
       assert.equal((await finish(base, attempt)).status, 400);
       assert.deepEqual(pendingAtExchange, cancel ? [] : [0]);
+      assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
     });
   }
 }
@@ -396,6 +399,68 @@ test('B2c: two servers share 256 slots and reject the oldest callback at five mi
   assert.equal(await check(), 'disabled');
 });
 
+for (const [fault, outcome, reason] of [
+  ['signature', 'invalid', 'validation'], ['server_error', 'unavailable', 'provider_error'],
+  ['token', 'invalid', 'validation'], ['sub', 'invalid', 'validation'],
+]) {
+  test(`home login retries with a fresh attempt after ${fault}`, async () => {
+    const attempt = await begin(base, fault === 'server_error', '?next=home');
+    if (fault === 'server_error') attempt.path = attempt.path.replace('access_denied', fault);
+    if (fault === 'token') attempt.path += '&token=unexpected';
+    attempt.path += '&next=clips&error_description=private';
+    if (fault === 'signature' || fault === 'sub') provider.setDefect(fault);
+    let failed: Response;
+    try { failed = await finish(base, attempt); } finally { provider.setDefect(''); }
+    assert.equal(failed.status, 302);
+    assert.equal(failed.headers.get('location'), '/?error=login_failed');
+    assert.equal(failed.headers.get('cache-control'), 'no-store');
+    assert.equal(await failed.text(), '');
+    assert.deepEqual(failed.headers.getSetCookie(), ['__Host-checkin-login=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0']);
+    assert.deepEqual(diagnostics, [{ outcome, reason }]);
+    assert.equal((await finish(base, attempt)).status, 400);
+    assert.equal((await db.query('SELECT FROM sessions')).rowCount, 0);
+    assert.equal((await db.query('SELECT FROM users')).rowCount, 0);
+    await login('?next=home', '/');
+    assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
+  });
+}
+
+test('a home callback with the wrong browser or at five minutes cannot redirect or issue a session', async () => {
+  const attempt = await begin(base, false, '?next=home');
+  attempt.path += '&next=home';
+  const wrong = await finish(base, { ...attempt, cookie: '' });
+  now += 300_000;
+  for (const res of [wrong, await finish(base, attempt)]) {
+    assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie()], [400, null, []]);
+  }
+  assert.deepEqual(pendingAtExchange, []);
+  assert.equal((await db.query('SELECT FROM sessions')).rowCount, 0);
+});
+
+test('a home callback with an unsupported stored destination stops before exchange', async () => {
+  const attempt = await begin(base, false, '?next=home');
+  await db.query("UPDATE login_attempts SET destination = 'poster'");
+  const res = await finish(base, attempt);
+  assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie().length], [400, null, 0]);
+  assert.deepEqual(pendingAtExchange, []);
+  assert.equal((await db.query('SELECT FROM sessions')).rowCount, 0);
+});
+
+test('retrying a canceled home login issues a device whose idle time session checks cannot extend', async () => {
+  assert.equal((await callback(true, '?next=home')).headers.get('location'), '/?error=access_denied');
+  provider.setEmailClaims({ email: 'member@example.invalid', email_verified: true });
+  const res = await callback(false, '?next=home');
+  assert.equal(res.headers.get('location'), '/');
+  const [short, device] = pair(res);
+  assert.ok(short && device);
+  assert.equal(await check(short), 204);
+  now += 45 * day - 1;
+  assert.equal(await check(device), 204);
+  assert.equal(await lastUse(), issuedAt);
+  now++;
+  assert.equal(await check(device), 401);
+});
+
 test('a login started from the library returns to /clips', async () => {
   await login('?next=clips', '/clips');
 });
@@ -411,12 +476,14 @@ test('canceling a library login returns to /clips without a session and allows a
 });
 
 test('a start that names any other destination is refused before a login attempt', async () => {
-  for (const next of ['?next=https://evil.example', '?next=//evil.example', '?next=/admin', '?next=sticker', '?next=', '?next=clips&next=clips']) {
+  for (const next of ['?next=https://evil.example', '?next=//evil.example', '?next=/admin', '?next=sticker', '?next=', '?next=clips&next=clips',
+    '?next=home&next=clips', '?next=home&next=home', '?next=poster', '?next=onsite', '?next=/', '?next=constructor']) {
     const res = await fetch(base + route + next, { redirect: 'manual' });
     assert.equal(await res.text(), '');
     assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie(), res.headers.get('cache-control')],
       [400, null, [], 'no-store'], next);
   }
+  assert.equal((await db.query('SELECT FROM login_attempts')).rowCount, 0);
 });
 
 test('the session check answers only 204 or 401, empty and uncached; a session lasts seven days', async () => {
