@@ -14,7 +14,7 @@ enum { STARTED = 1, LINK = 2, ADDRESS = 4, SYNCED = 8, READY = STARTED | LINK | 
 static atomic_flag attempted = ATOMIC_FLAG_INIT;
 static atomic_uint state;
 static esp_netif_t *sta;
-static esp_timer_handle_t retry;
+static esp_timer_handle_t retry, clock_retry;
 
 static esp_err_t live_address(void *arg) {
     (void)arg;
@@ -41,6 +41,14 @@ static void reconnect(void *arg) {
     }
 }
 
+// SDK retries back off from 15 s, so ask again until the first reply.
+static void sync_clock(void *arg) {
+    (void)arg;
+    if ((atomic_load(&state) & (ADDRESS | SYNCED)) != ADDRESS) return;
+    esp_netif_sntp_start();
+    esp_timer_start_once(clock_retry, 5000000);
+}
+
 static void event(void *arg, esp_event_base_t base, int32_t id, void *data) {
     (void)arg;
     (void)data;
@@ -53,8 +61,11 @@ static void event(void *arg, esp_event_base_t base, int32_t id, void *data) {
         }
     } else if (base == IP_EVENT) {
         if (id == IP_EVENT_STA_LOST_IP) atomic_fetch_and(&state, ~ADDRESS);
-        if (id == IP_EVENT_STA_GOT_IP && (atomic_load(&state) & LINK))
+        if (id == IP_EVENT_STA_GOT_IP && (atomic_load(&state) & LINK)) {
             atomic_fetch_or(&state, ADDRESS);
+            esp_timer_stop(clock_retry);
+            sync_clock(NULL);
+        }
     }
 }
 
@@ -87,10 +98,13 @@ esp_err_t station_net_start(StationNetConfig c) {
     TRY(result);
     esp_timer_create_args_t options = { .callback = reconnect, .name = "reconnect" };
     TRY(esp_timer_create(&options, &retry));
+    options = (esp_timer_create_args_t){ .callback = sync_clock, .name = "clock" };
+    TRY(esp_timer_create(&options, &clock_retry));
     TRY(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, event, NULL));
     TRY(esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, event, NULL));
     esp_sntp_config_t clock = ESP_NETIF_SNTP_DEFAULT_CONFIG(c.server);
     clock.sync_cb = synced;
+    clock.start = false;
     TRY(esp_netif_sntp_init(&clock));
     TRY(esp_wifi_start());
     TRY(esp_wifi_connect());
