@@ -55,22 +55,130 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     return { page, wait, origin: mode ? await serve(t, dist, mode) : origin, login, starts, heading: page.locator('dialog[open] h2, h1').first() }
   }
 
+  const entrance = '/?entrance=qr'
   const gym = '/gyms/theclimb-seongsu/checkin'
   const canceled = '?error=access_denied'
   const session = '**/api/session'
   const tab = browserType === webkit && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  test(`${engine}: home signs in and returns to the first visit without printing`, async t => {
+    const { page, origin, starts, login, heading } = await open(t, 'dev')
+    const writes: string[] = []
+    page.on('request', r => { if (r.method() !== 'GET') writes.push(r.url()) })
+    await page.goto(origin)
+    assert.equal(await heading.textContent(), 'Watch your climbs.')
+    assert.ok(await page.getByText('ChalkCut records your climbs so you can watch them at home.').isVisible())
+    assert.equal(await page.title(), 'ChalkCut')
+    assert.ok(await page.locator('main').evaluate(el => Array.from(el.children).some(e => getComputedStyle(e).filter === 'grayscale(1)')))
+    await login.click()
+    await page.getByRole('link', { name: 'Sign in as member A' }).click()
+    assert.deepEqual(await starts(), [origin + '/api/gyms/theclimb-seongsu/auth/google?next=home'])
+    await page.getByRole('img', { name: 'ChalkCut' }).waitFor()
+    assert.deepEqual(await page.getByRole('link').allTextContents(), ['View clips'])
+    await page.getByRole('status').waitFor({ state: 'hidden' })
+    assert.equal(await heading.textContent(), 'Welcome.')
+    assert.equal(page.url(), origin + '/')
+    assert.ok(await page.getByText('Tap your phone at the check-in station before your first climb.').isVisible())
+    assert.deepEqual([await page.getByText('Last visit').count(), writes], [0, []])
+  })
+  for (const [error, message, action] of [
+    ['access_denied', 'Sign-in canceled.', 'Continue with Google'],
+    ['login_failed', 'We couldn’t sign you in.', 'Try again with Google'],
+  ]) {
+    test(`${engine}: home retries ${error} with the home destination`, async t => {
+      const { page, heading } = await open(t)
+      await page.route(session, route => route.fulfill(enabled))
+      await page.goto(origin + '/?error=' + error)
+      await heading.waitFor()
+      assert.deepEqual(await page.getByRole('alert').allTextContents(), [message])
+      await Promise.all([page.waitForRequest(origin + '/api/gyms/theclimb-seongsu/auth/google?next=home'),
+        page.getByRole('button', { name: action }).click()])
+    })
+  }
+
+  const visit = { lastGym: 'theclimb-hongdae', previews: [{ id: 'mine&1', status: 'preparing' }, { id: 'mine2', status: 'ready' }] }
+  const home = '**/api/home'
+  for (const [state, response, copy] of [
+    ['empty', { json: { ...visit, previews: [] } }, 'No clips available right now.'],
+    ['failed', { status: 500 }, 'We couldn’t load your clips.'],
+    ['invalid', { json: { lastGym: null, previews: visit.previews } }, 'We couldn’t load your clips.'],
+    ['recent', { json: visit }, 'Preparing'],
+  ] as const) {
+    test(`${engine}: home ${state} distinguishes previews and fetches clips afresh`, async t => {
+      const { page, wait } = await open(t)
+      await page.route(session, route => route.fulfill({ status: 204 }))
+      await page.route(home, async route => { await wait.promise; await route.fulfill(response) })
+      await page.route('**/api/clips/media?*', route => route.fulfill({ path: qr }))
+      await page.goto(origin)
+      await page.locator('h1, [role=status]').first().waitFor()
+      await page.getByText('Checking sign-in…').waitFor({ state: 'hidden' })
+      assert.deepEqual(await page.getByRole('status').allTextContents(), ['Loading clips…'])
+      assert.equal(await page.getByText('No clips available right now.').count(), 0)
+      assert.deepEqual(await page.getByRole('link').allTextContents(), ['View clips'])
+      wait.resolve()
+      await page.getByRole('status').waitFor({ state: 'hidden' })
+      assert.ok(await page.getByText(copy, { exact: true }).isVisible())
+      const visited = state === 'recent' || state === 'empty'
+      assert.deepEqual(await page.locator('strong').allTextContents(), visited ? ['The Climb Hongdae'] : [])
+      assert.equal(await page.getByRole('alert').count(), visited ? 0 : 1)
+      if (visited) assert.equal(await page.locator('h1').innerText(), 'Welcome back.')
+      const previews = page.locator('img[src*="/api/"]')
+      await previews.evaluateAll((imgs: HTMLImageElement[]) => Promise.all(imgs.map(img => img.decode())))
+      assert.deepEqual(await previews.evaluateAll(imgs => imgs.map(i => i.getAttribute('src'))),
+        state === 'recent' ? ['/api/clips/media?use=thumbnail&id=mine%261', '/api/clips/media?use=thumbnail&id=mine2'] : [])
+      await Promise.all([page.waitForRequest(origin + '/api/clips'), page.getByRole('link', { name: 'View clips' }).click()])
+      await page.getByText('No clips yet.').waitFor()
+      assert.equal(page.url(), origin + '/clips')
+    })
+  }
+
+  test(`${engine}: home masks another tab’s sign-out until a fresh login check`, async t => {
+    const { page, login } = await open(t)
+    await page.route(session, route => route.fulfill(enabled))
+    await page.route(session, route => route.fulfill({ status: 204 }), { times: 1 })
+    await page.route(home, route => route.fulfill({ json: visit }))
+    await page.goto(origin)
+    await page.getByText('Preparing').waitFor()
+    const broadcast = (to: string | null) => page.evaluate(to => new Promise<void>(resolve => {
+      const observer = new BroadcastChannel('chalkcut-sign-out')
+      observer.onmessage = () => { observer.close(); requestAnimationFrame(() => resolve()) }
+      new BroadcastChannel('chalkcut-sign-out').postMessage({ to, fallback: null })
+    }), to)
+    await broadcast('pending')
+    await page.evaluate(() => dispatchEvent(new Event('focus')))
+    assert.equal(await page.locator('strong, img[src*="/api/"], form').count(), 0)
+    await broadcast(null)
+    await login.waitFor()
+    assert.equal(await page.getByText('Preparing').count(), 0)
+  })
+  test(`${engine}: home drops the last member’s pending previews on return`, async t => {
+    const { page, wait } = await open(t)
+    await page.route(session, route => route.fulfill({ status: 204 }))
+    await page.route(home, route => route.fulfill({ json: { lastGym: null, previews: [] } }))
+    await page.route(home, async route => { await wait.promise; await route.fulfill({ json: visit }) }, { times: 1 })
+    await Promise.all([page.waitForRequest(home), page.goto(origin)])
+    assert.ok(await page.evaluate(() => {
+      dispatchEvent(new Event('blur'))
+      return !document.querySelector('main') && document.documentElement.dataset.aborted === '/api/home'
+    }))
+    await page.evaluate(() => dispatchEvent(new Event('focus')))
+    await page.getByText(/before your first climb/).waitFor()
+    wait.resolve()
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+    assert.equal(await page.locator('strong, img[src*="/api/"]').count(), 0)
+  })
+
   test(`${engine}: D4-1 active session replaces check-in, not the public entrance`, async t => {
     const { page, starts } = await open(t)
     let checks = 0
     await page.route(session, route => { checks++; return route.fulfill({ status: 204 }) })
-    await page.goto(origin)
+    await page.goto(origin + entrance)
     await page.getByRole('img', { name: /Check-in QR/ }).waitFor()
     assert.deepEqual([checks, await starts()], [0, []])
     await page.goto(origin + gym + canceled)
     await page.locator('h1, video').first().waitFor()
     assert.deepEqual([page.url(), checks], [`${origin}${gym}/sticker`, 1])
     await page.goBack()
-    assert.deepEqual([page.url(), checks, await starts()], [`${origin}/`, 1, []])
+    assert.deepEqual([page.url(), checks, await starts()], [origin + entrance, 1, []])
   })
   for (const query of ['', canceled]) {
     test(`${engine}: D4-1 dev ${query || 'login'} checks availability and returns to this sticker`, async t => {
@@ -259,7 +367,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       requests.push(url.href)
       return route.fulfill({ status: 204 })
     })
-    await page.goto(origin)
+    await page.goto(origin + entrance)
     const qr = page.getByRole('img', { name: /QR/ })
     const view = page.getByRole('button', { name: 'View clips' })
     const back = page.getByRole('button', { name: 'Back to check-in' })
@@ -284,7 +392,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       assert.ok(await page.getByText('Scan to check in.').isVisible())
       assert.equal(await readEntranceQr(qr), `https://chalkcut.ddev.kim${gym}`)
       assert.equal(await page.locator('a, form, video, dialog, [role=status]').count(), 0)
-      assert.deepEqual([page.url(), page.context().pages().length, requests], [origin + '/', 1, []])
+      assert.deepEqual([page.url(), page.context().pages().length, requests], [origin + entrance, 1, []])
     }
   })
 
@@ -294,7 +402,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       const start = Date.now()
       await page.clock.install({ time: start })
       await page.clock.pauseAt(start + 500)
-      await page.goto(origin)
+      await page.goto(origin + entrance)
       const view = page.getByRole('button', { name: 'View clips' })
       const focused = page.locator(':focus')
       await page.keyboard.press(tab)
@@ -338,7 +446,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
   })
 
   for (const [width, height] of [[800, 1280], [390, 844], [320, 568]]) {
-    for (const path of ['/', gym]) {
+    for (const path of [entrance, gym]) {
       test(`${engine}: E10-3 ${path} ${width} keeps View clips accessible at 200% without motion`, async t => {
         const { page } = await open(t)
         await page.setViewportSize({ width, height })
@@ -350,10 +458,10 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         await page.addStyleTag({ content: 'html{font-size:200%}' })
         await page.evaluate(async () => { await document.fonts.ready })
         await page.keyboard.press(tab)
-        const action = page.getByRole(path === '/' ? 'button' : 'link', { name: 'View clips' })
+        const action = page.getByRole(path === entrance ? 'button' : 'link', { name: 'View clips' })
         assert.equal(await action.count(), 1)
-        for (const name of path === '/' ? ['View clips', 'Back to check-in'] : ['View clips']) {
-          const target = page.getByRole(path === '/' ? 'button' : 'link', { name })
+        for (const name of path === entrance ? ['View clips', 'Back to check-in'] : ['View clips']) {
+          const target = page.getByRole(path === entrance ? 'button' : 'link', { name })
           assert.ok(await target.evaluate(el => {
             const box = el.getBoundingClientRect(), style = getComputedStyle(el)
             const mark = document.querySelector('img[alt="ChalkCut"]')?.getBoundingClientRect()
@@ -373,9 +481,9 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
             const box = el.getBoundingClientRect(), text = label.getBoundingClientRect()
             return box.left - 6 >= text.right || box.bottom + 6 <= text.top
           }), 'the focus ring must not cover CHECK-IN')
-          if (path === '/') await page.keyboard.press('Enter')
+          if (path === entrance) await page.keyboard.press('Enter')
         }
-        if (path === '/') assert.equal(await page.getByRole('img', { name: /Check-in QR/ }).count(), 1)
+        if (path === entrance) assert.equal(await page.getByRole('img', { name: /Check-in QR/ }).count(), 1)
       })
     }
   }

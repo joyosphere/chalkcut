@@ -1343,7 +1343,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
 
   test(`${engine} C9b: public entrance has no account controls`, async t => {
     const page = await pageFor(t)
-    await page.goto(new URL('/', page.url()).href)
+    await page.goto(new URL('/?entrance=qr', page.url()).href)
     await page.getByRole('button', { name: 'View clips' }).click()
     assert.deepEqual(await page.getByRole('button').allTextContents(), ['Back to check-in'])
   })

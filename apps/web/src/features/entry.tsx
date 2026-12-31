@@ -2,6 +2,7 @@
 import { observePhotoFade } from '@chalkcut/ui/photo-fade'
 import { frame } from '@chalkcut/ui/photo-fade.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { Home } from './home'
 import * as css from './entry.css'
 
 const gym = { slug: 'theclimb-seongsu', name: 'The Climb Seongsu' }
@@ -98,9 +99,9 @@ function Login({ canceled, next }: { canceled: boolean; next?: 'clips' }) {
   </main>
 }
 
-export function SessionEntry({ openClips }: { openClips?: (retry: boolean) => Promise<void> }) {
+export function SessionEntry({ home, openClips }: { home?: boolean; openClips?: (retry: boolean) => Promise<void> }) {
   const [issue, setIssue] = useState<'session' | 'unavailable' | 'bundle'>()
-  const [login, setLogin] = useState(false)
+  const [login, setLogin] = useState<boolean>()
   const [checking, setChecking] = useState(false)
   const pending = useRef(false)
   async function check() {
@@ -117,6 +118,7 @@ export function SessionEntry({ openClips }: { openClips?: (retry: boolean) => Pr
     if (res && res.status !== 204 && res.status !== 401) controller.abort()
     if (!pending.current) return
     if (res?.status === 204) {
+      if (home) return setLogin(false)
       if (!openClips) return location.replace(`${checkinPath}/sticker`)
       try { return await openClips(!!issue) } catch { setIssue('bundle') }
     } else if (signIn === 'enabled') return setLogin(true)
@@ -130,6 +132,7 @@ export function SessionEntry({ openClips }: { openClips?: (retry: boolean) => Pr
   }, [])
   useLayoutEffect(() => { if (login && issue) document.querySelector('h1')?.focus() }, [login, issue])
   const status = <span role="status">{checking && 'Checking sign-in…'}</span>
+  if (home && login !== undefined) return <Home authStart={login ? authStart : undefined} />
   if (login) return <Login next={openClips ? 'clips' : undefined} canceled={new URLSearchParams(location.search).get('error') === 'access_denied'} />
   if (!issue) return <main class={openClips ? css.checking : `${css.checking} ${css.checkinText}`}>{status}</main>
   const unavailable = issue === 'unavailable'

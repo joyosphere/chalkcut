@@ -1,6 +1,8 @@
 # 입구에서 로그인까지
 
-- `/`는 성수점 태블릿 화면입니다. QR은 `https://chalkcut.ddev.kim/gyms/theclimb-seongsu/checkin`을 열며, 로그인 문구와 호출 모두 이 암장 경로를 사용합니다.
+- 회원은 `/`에서 로그인합니다. `?next=home`으로 시작하며 성공하면 홈으로 돌아옵니다. 취소와 인증 실패는 다른 안내와 함께 홈 로그인을 다시 제공합니다.
+- 로그인 후 [회원 홈 조회](../api/README.md#회원-홈-조회)로 최근 방문과 본인 미리보기를 표시합니다. **View clips**로 `/clips`를 열면 목록을 새로 조회합니다. 홈과 로그인은 인쇄를 요청하지 않습니다.
+- 성수점 태블릿은 `/?entrance=qr`로 실행합니다. QR은 `https://chalkcut.ddev.kim/gyms/theclimb-seongsu/checkin`을 열며, 로그인 문구와 호출 모두 이 암장 경로를 사용합니다.
 - Google 버튼과 취소 후 재시도는 같은 출처의 `GET /api/gyms/theclimb-seongsu/auth/google`로 전체 페이지를 이동합니다. 서버가 이 경로에서 OIDC 인증을 시작합니다.
 - 서버는 인증을 취소한 사용자를 `/gyms/theclimb-seongsu/checkin?error=access_denied`로 돌려보냅니다. UI는 안내와 재시도만 제공하며, 인증 성공이나 스캔 이동을 모의하지 않습니다.
 - 입구 4장과 로그인 7장은 승인 보드의 WebP 원본입니다. 사용자가 제품 웹과 GitHub PR에서 이 11장을 사용하는 것을 승인했습니다. 서체의 OFL 문서는 `public/checkin/fonts`에 둡니다.
