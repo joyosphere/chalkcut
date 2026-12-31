@@ -588,7 +588,11 @@ PY
 
 ### 결과 불명 뒤의 재개 조건
 
-미전송이나 결과 불명으로 끝나면 필요한 시도 보고와 로그를 마친 뒤 [UART 송신](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html)을 최대 1초 기다리고 [보드를 재시작](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/misc_system_api.html#software-reset)한다. USB 분리도 같은 방식으로 처리한다. 이번 부팅에 정지한 엔드포인트와 응답 출처 기록을 초기화하고 다음 작업 전에 프린터 상태를 다시 확인하기 위해서다.
+미전송이나 결과 불명으로 끝나면 필요한 시도 보고와 로그를 마친 뒤 [UART 송신](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html)을 최대 1초 기다리고 [보드를 재시작](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/misc_system_api.html#software-reset)한다. USB 인터페이스를 확보한 뒤에 분리돼도 같은 방식으로 처리한다. 이번 부팅에 정지한 엔드포인트와 응답 출처 기록을 초기화하고 다음 작업 전에 프린터 상태를 다시 확인하기 위해서다.
+
+프린터를 발견한 직후 장치를 열거나 인터페이스를 확보하는 도중에 연결이 끊기면 [스테이션](main/station_trial.h)은 이전 주소를 버린다. 프린터를 다시 발견하고 준비 상태를 확인하면 보드를 재시작하지 않고 작업 조회를 시작한다.
+
+작업이 없는 동안 프린터가 고장 나면 스테이션이 다음 한 건을 인수하고도 출력하지 못할 수 있으므로, 라벨을 받지 못한 회원은 데스크에 알리고 수리가 끝나면 다시 태그해 같은 무늬의 라벨을 받는다.
 
 [USB 시험](test/station_usb.c)은 파서가 빈 상태에서 앞선 조회에 답이 없는 경우, 조회 전에 제출한 수신이 조회 완료 뒤에 도착하는 경우와 두 시각이 같은 경우를 나눠 출처가 0인지 확인한다. 전송 중에 연결을 끊거나 전체 길이의 실패 통지를 보내도 OUT 엔드포인트를 정지하고 비우는지 검사한다.
 
@@ -705,7 +709,8 @@ for mode in plain sanitized; do
     main/station_attempt.c main/station_cycle.c main/station_dispatch.c main/station_reply.c \
     main/station_label.c main/station_raster.c main/station_observation.c main/station_job.c \
     "$out/nvs.o" -o "$out/trial"
-  for t in stuck late_device enumerated boot clean duplicate silence error pending late refused unknown disconnect retry loss storage; do
+  for t in gone_before_open missing_before_open gone_at_claim invalid_open \
+      stuck late_device enumerated boot clean duplicate silence error pending late refused unknown disconnect retry loss storage; do
     "$out/trial" "$t"
   done
 done
