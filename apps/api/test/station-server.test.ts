@@ -8,6 +8,7 @@ import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { dirname } from 'node:path';
+import { createInterface } from 'node:readline';
 import { test, type TestContext } from 'node:test';
 
 import pg from 'pg';
@@ -17,7 +18,7 @@ const markers = ['001101100111110100001010011101101000', '101010'.repeat(6), '01
 const args = markers.flatMap(bits => ['--marker', bits]);
 const entry = import.meta.dirname + '/station-server.js';
 
-function launch(t: TestContext, flags = args, env = {}, input = hash, corrupt = '') {
+function launch(t: TestContext, flags = args, env = {}, input = hash, corrupt = '', live = false) {
   const inject = corrupt ? ['--input-type=module', '-e', `
     const { seed, start } = await import(process.argv[1]);
     await start(async (db, options) => {
@@ -31,13 +32,14 @@ function launch(t: TestContext, flags = args, env = {}, input = hash, corrupt = 
   let out = '', err = '';
   child.stdout.setEncoding('utf8').on('data', data => { out += data; });
   child.stderr.setEncoding('utf8').on('data', data => { err += data; });
-  child.stdin.end(input + '\n');
+  if (live) child.stdin.write(input + '\n');
+  else child.stdin.end(input + '\n');
   const finish = async () => {
     const [code] = await closed;
     assert.ok(![token, hash].some(value => (out + err).includes(value)), 'credential in output');
     return { code, out, err };
   };
-  const ready = Promise.race([once(child.stdout, 'data'), closed]).then(() => out);
+  const ready = Promise.race([once(child.stdout, 'data'), closed, delay(15000, null, { ref: false })]).then(() => out);
   return { child, finish, ready };
 }
 
@@ -58,11 +60,16 @@ for (const [name, flags, env, input] of [
   });
 }
 
-async function running(t: TestContext, flags = args) {
-  const { child, finish, ready } = launch(t, flags);
+async function running(t: TestContext, flags = args, live = false) {
+  const { child, finish, ready } = launch(t, flags, {}, hash, '', live);
   const line = await ready;
   assert.ok(line.startsWith('{'), 'expected server address and certificate');
-  const { url, certificate, jobs } = JSON.parse(line);
+  const { url, certificate } = JSON.parse(line);
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  async function command(value: string) {
+    child.stdin.write(value + '\n');
+    return JSON.parse((await lines.next()).value!);
+  }
   const ca = readFileSync(certificate, 'utf8');
   function post(value: string, path = '/trial/claim') {
     return new Promise<{ code: number; body: string }>((resolve, reject) => {
@@ -74,19 +81,20 @@ async function running(t: TestContext, flags = args) {
       }).on('error', reject).end();
     });
   }
-  return { child, finish, post, url, certificate, jobs };
+  return { child, finish, post, url, certificate, command };
 }
 
-test('loopback TLS denies a wrong token and logs only the connection and jobs', async t => {
-  const { child, finish, post, url, certificate, jobs } = await running(t);
+test('loopback TLS denies a wrong token and starts empty after stdin ends', async t => {
+  const { child, finish, post, url, certificate } = await running(t);
   assert.match(url, /^https:\/\/127\.0\.0\.1:\d+$/);
   const local = Object.values(networkInterfaces()).flat().find(ip => ip?.family === 'IPv4' && !ip.internal);
   assert.ok(local);
   const probe = connect(Number(new URL(url).port), local.address);
   await assert.rejects(once(probe, 'connect'), { code: 'ECONNREFUSED' }).finally(() => probe.destroy());
   assert.deepEqual(await post('cd'.repeat(32)), { code: 403, body: '' });
+  assert.deepEqual(await post(token), { code: 204, body: '' });
   child.kill('SIGINT');
-  assert.deepEqual(await finish(), { code: 0, out: JSON.stringify({ url, certificate, jobs }) + '\n', err: '' });
+  assert.deepEqual(await finish(), { code: 0, out: JSON.stringify({ url, certificate }) + '\n', err: '' });
 });
 
 test('the explicit DNS name verifies with the printed certificate', async t => {
@@ -108,8 +116,50 @@ test('SIGTERM and a second signal close TLS, stop PostgreSQL and remove its dire
   assert.equal(existsSync(root), false);
 });
 
+test('live taps reuse the marker after a claim and jobs distinguishes reports from claims', async t => {
+  const { child, finish, post, command } = await running(t, args, true);
+  assert.deepEqual(await command('jobs'), { jobs: [] });
+  const first = await command('tap 1');
+  assert.equal(first.outcome, 'created');
+  const label = { markerBits: markers[0], dictionaryVersion: 'trial-6x6' };
+  assert.deepEqual(JSON.parse((await post(token)).body), { ...label, jobId: first.jobId });
+  const second = await command('tap 1');
+  assert.equal(second.outcome, 'reprint');
+  assert.notEqual(second.jobId, first.jobId);
+  assert.deepEqual(await command('tap 1'), { outcome: 'duplicate' });
+  const jobs = [{ jobId: first.jobId, member: 1, claimed: true, reported: false },
+    { jobId: second.jobId, member: 1, claimed: false, reported: false }];
+  for (const bad of ['tap 0', 'tap 4', 'tap 1 extra', token, hash]) {
+    assert.deepEqual(await command(bad), { error: 'Invalid command' });
+  }
+  assert.deepEqual(await command('jobs'), { jobs });
+  assert.deepEqual(JSON.parse((await post(token)).body), { ...label, jobId: second.jobId });
+  assert.equal((await post(token, '/trial/attempt/' + second.jobId)).code, 204);
+  assert.deepEqual(await command('jobs'), { jobs: [jobs[0], { ...jobs[1], claimed: true, reported: true }] });
+  child.stdin.end();
+  assert.equal((await post(token)).code, 204);
+  child.kill();
+  assert.equal((await finish()).code, 0);
+});
+
+test('refuses rotated copies of a marker before listening', async t => {
+  const { ready, finish } = launch(t, [...args, '--marker', markers[0].split('').reverse().join('')]);
+  assert.equal(await ready, '');
+  assert.equal((await finish()).code, 1);
+});
+
+async function queued(t: TestContext) {
+  const { post, command, certificate } = await running(t, args, true);
+  const jobs: string[] = [];
+  for (const i of markers.keys()) jobs.push((await command('tap ' + (i + 1))).jobId);
+  assert.deepEqual(await command('jobs'), {
+    jobs: jobs.map((jobId, i) => ({ jobId, member: i + 1, claimed: false, reported: false })),
+  });
+  return { post, certificate, jobs };
+}
+
 test('the registered token claims each job in order with and without a report', async t => {
-  const { post, jobs } = await running(t);
+  const { post, jobs } = await queued(t);
   for (const [index, markerBits] of markers.entries()) {
     const job = await post(token);
     assert.equal(job.code, 200);
@@ -120,7 +170,7 @@ test('the registered token claims each job in order with and without a report', 
 });
 
 test('the printed order matches every queued job and ledger marker', async t => {
-  const { jobs, certificate } = await running(t);
+  const { jobs, certificate } = await queued(t);
   assert.equal(jobs.length, markers.length);
   const db = new pg.Pool({ host: dirname(certificate), port: 5432, user: 'fixture', database: 'postgres' });
 
@@ -130,7 +180,7 @@ test('the printed order matches every queued job and ledger marker', async t => 
 });
 
 for (const [name, sql] of [
-  ['unregistered printer', 'UPDATE station_trial.queue SET printer_id=uuidv7() WHERE position=3'],
+  ['unregistered printer', 'UPDATE station_trial.printers SET printer_id=uuidv7()'],
   ['wrong ledger gym', 'UPDATE station_trial.gyms SET ledger_id=ledger_id+1'],
   ['missing mapping', 'DELETE FROM station_trial.gyms'],
   ['ambiguous mapping', 'INSERT INTO station_trial.gyms SELECT uuidv7(), ledger_id FROM station_trial.gyms'],
