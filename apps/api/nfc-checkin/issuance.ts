@@ -10,27 +10,37 @@ type VerifiedTap = {
   dictionaryVersion: string;
   markers: readonly string[];
   printer?: TrialPrinter;
+  bind?: (jobId: string) => () => void;
 };
 type IssuanceOutcome = 'created' | 'reprint' | 'used' | 'duplicate' | 'exhausted' | 'retry';
+type JobOutcome = Exclude<IssuanceOutcome, 'created' | 'reprint'> | { outcome: 'created' | 'reprint'; jobId: string };
 type WasClaimed = (jobId: string) => boolean | Promise<boolean>;
 
 export async function issueNfc(db: pg.Pool, tap: VerifiedTap, wasClaimed?: WasClaimed): Promise<IssuanceOutcome> {
+  const result = await issueNfcJob(db, tap, wasClaimed);
+  return typeof result === 'string' ? result : result.outcome;
+}
+
+export async function issueNfcJob(db: pg.Pool, tap: VerifiedTap, wasClaimed?: WasClaimed): Promise<JobOutcome> {
   const client = await db.connect();
+  let unbind: (() => void) | undefined;
   try {
     await client.query('BEGIN');
     // Match 0011's print_jobs → tap_grants order without blocking other issuers.
     await client.query('LOCK TABLE print_jobs IN ROW EXCLUSIVE MODE');
     const outcome = await record(client, tap, wasClaimed);
+    if (typeof outcome !== 'string') unbind = tap.bind?.(outcome.jobId);
     await client.query(outcome === 'exhausted' ? 'ROLLBACK' : 'COMMIT');
     return outcome;
   } catch (error) {
+    unbind?.();
     await client.query('ROLLBACK');
     if (error instanceof pg.DatabaseError && error.code === '40P01') return 'retry';
     throw error;
   } finally { client.release(); }
 }
 
-async function record(db: pg.PoolClient, tap: VerifiedTap, readClaim?: WasClaimed): Promise<IssuanceOutcome> {
+async function record(db: pg.PoolClient, tap: VerifiedTap, readClaim?: WasClaimed): Promise<JobOutcome> {
   const queue = tap.printer && trialQueue(db, tap.gymId, tap.printer);
   const grant = await db.query(`INSERT INTO tap_grants (token_hash) VALUES ($1)
     ON CONFLICT (token_hash) DO NOTHING RETURNING id`, [tap.tokenHash]);
@@ -55,7 +65,7 @@ async function record(db: pg.PoolClient, tap: VerifiedTap, readClaim?: WasClaime
       VALUES ($1, $2, $3) RETURNING id`,
       [issuance.id, grant.rows[0].id, tap.issuedAt]);
     await queue?.enqueue(job.rows[0].id);
-    return 'reprint';
+    return { outcome: 'reprint', jobId: job.rows[0].id };
   }
   const candidates = await db.query<{ bits: string }>(`SELECT bits FROM unnest($1::text[]) WITH ORDINALITY c(bits, n)
     ORDER BY EXISTS (SELECT FROM sticker_issuances WHERE gym_id = $2
@@ -73,7 +83,7 @@ async function record(db: pg.PoolClient, tap: VerifiedTap, readClaim?: WasClaime
       const job = await db.query('INSERT INTO print_jobs (issuance_id, requested_at) VALUES ($1, $2) RETURNING id',
         [issued.rows[0].id, tap.issuedAt]);
       await queue?.enqueue(job.rows[0].id);
-      return 'created';
+      return { outcome: 'created', jobId: job.rows[0].id };
     } catch (error) {
       if (!(error instanceof pg.DatabaseError && error.code === '23P01' &&
         error.constraint === 'sticker_issuances_marker_reuse')) throw error;
