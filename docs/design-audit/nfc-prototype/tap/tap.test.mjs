@@ -79,6 +79,8 @@ test('C03 접수와 재태그, 새로고침은 한 건이며 출력 확인 전�
 test('C04 등에 붙이는 사진과 안내를 보여주고 View clips로만 영상함을 연다', async t => {
   for (const unit of ['L01', 'L02']) {
     const { page, click, main, targets } = await open(t, 'C04')
+    assert.match(await main(), /Before you put it on, check that the email on your sticker matches/)
+    assert.match(await main(), /seongsu\.climber\.weekend\.bouldering\.team\.2026@example\.com/)
     assert.match(await main(), /Stick it on your back before you climb\./)
     assert.ok(await page.getByRole('img', { name: /sticker.*back/i }).evaluate(img => img.naturalWidth > 0))
     assert.deepEqual(await page.locator('main button:visible').allInnerTexts(), ['View clips'])
@@ -102,7 +104,7 @@ test('C03 미전송과 결과 불명은 완료하지 않고 다른 대역으로 
   }
 })
 
-test('대역에서 로그인 상태로 태그하면 바로 접수하고 완료 후 재태그는 C05로 넘긴다', async t => {
+test('대역에서 로그인 상태로 태그하면 바로 접수하고 완료 후 재태그는 K01에서 시작한다', async t => {
   const { page, main, click, jobs, targets } = await open(t, 'C01')
   assert.equal(await page.getByRole('button', { name: '로그인 상태로 태그' }).count(), 1)
   await click('로그인 상태로 태그')
@@ -110,7 +112,7 @@ test('대역에서 로그인 상태로 태그하면 바로 접수하고 완료 �
   await click('출력 확인')
   await click('다시 태그')
   await jobs(1)
-  assert.deepEqual(await targets(), ['S01', 'C05'])
+  assert.deepEqual(await targets(), ['S01', 'K01'])
 })
 
 test('C04 새로고침은 재출력 없이 C05로 넘긴다', async t => {

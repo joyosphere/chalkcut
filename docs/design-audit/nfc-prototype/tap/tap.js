@@ -16,7 +16,7 @@ function go(id) {
   window.dispatchEvent(new CustomEvent('nfc:go', { detail: { unit: id } }))
 }
 function tap() {
-  if (unit === 'C04') return go('C05')
+  if (unit === 'C04') return go('K01')
   if (unit !== 'C03') jobs++
   unit = 'C03'
   target = ''
@@ -62,6 +62,7 @@ function draw() {
     button('다시 태그', tap)
   } else {
     controls.innerHTML = '<label><input type="checkbox" id="hasClips"> 보유 영상 있음</label>'
+    button('완료 주소 다시 열기', () => go('C05'))
     button('다시 태그', tap)
   }
   document.querySelector('main').focus({ preventScroll: true })
