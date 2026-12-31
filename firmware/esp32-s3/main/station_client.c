@@ -46,28 +46,31 @@ static TrialResult response(esp_tls_t *tls, StationClaim *out, int64_t deadline)
 }
 
 static TrialResult post(StationServer server, const char *path, StationClaim *out) {
+    char token[STATION_TOKEN_LENGTH + 1], request[512];
+    TrialResult result = TRIAL_UNKNOWN;
     const char *host = server.host;
     if (!host || !*host || !server.port || !server.ca_pem || !*server.ca_pem ||
         host[strspn(host, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")])
-        return TRIAL_UNKNOWN;
-    char token[STATION_TOKEN_LENGTH + 1], request[512];
-    if (station_token_read(token) != ESP_OK) return TRIAL_UNKNOWN;
+        goto cleanup;
+    if (station_token_read(token) != ESP_OK) goto cleanup;
     int n = snprintf(request, sizeof request, "POST %s HTTP/1.1\r\nHost: %s:%u\r\n"
         "Authorization: Bearer %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         path, host, (unsigned)server.port, token);
-    if (n <= 0 || n >= (int)sizeof request) return TRIAL_UNKNOWN;
+    if (n <= 0 || n >= (int)sizeof request) goto cleanup;
     esp_tls_cfg_t cfg = {
         .cacert_buf = (const unsigned char *)server.ca_pem, .cacert_bytes = strlen(server.ca_pem) + 1,
         .skip_common_name = false, .timeout_ms = 5000,
     };
     esp_tls_t *tls = esp_tls_init();
-    if (!tls) return TRIAL_UNKNOWN;
-    TrialResult result = TRIAL_UNKNOWN;
+    if (!tls) goto cleanup;
     int64_t deadline = esp_timer_get_time() + cfg.timeout_ms * 1000;
     if (esp_tls_conn_new_sync(host, strlen(host), server.port, &cfg, tls) == 1 &&
         esp_timer_get_time() < deadline && esp_tls_conn_write(tls, request, n) == n)
         result = response(tls, out, deadline);
     esp_tls_conn_destroy(tls);
+cleanup:
+    for (size_t i = 0; i < sizeof token; i++) ((volatile char *)token)[i] = 0;
+    for (size_t i = 0; i < sizeof request; i++) ((volatile char *)request)[i] = 0;
     return result;
 }
 

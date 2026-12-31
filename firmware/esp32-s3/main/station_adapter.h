@@ -10,6 +10,7 @@ typedef struct { const char *bytes; size_t size; uint32_t source; } StationPacke
 // for the boot check. now: one advancing monotonic sample in microseconds
 // as in station_cycle.h. All deadlines are absolute on that clock. No I/O
 // call may block past its deadline, including when no callbacks arrive.
+// The device now() requests cancellation of an overdue OUT before returning.
 // submit: copy <=256 bytes into owned storage and submit once without waiting.
 // False ONLY for definite refusal before submission. Tag 0 is print data;
 // a nonzero tag names one ~HS query (the last IN number before submission).
