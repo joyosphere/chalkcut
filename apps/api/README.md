@@ -127,15 +127,16 @@ API는 NestJS의 FastifyAdapter로 실행한다. TypeScript가 Nest 데코레이
 로컬 공급자는 테스트마다 루프백에서 열리며 임시 키로 서명한다. HTTP 허용은 이 공급자의 테스트 설정에만 적용한다.
 
 시작 경로는 `GET /api/gyms/theclimb-seongsu/auth/google`이며 콜백은 그 아래의 `/callback`이다.
-로그인 뒤 돌아갈 곳은 시작 요청의 고정된 선택 값으로 정한다. `next`가 없으면 체크인, `next=clips`이면 영상함, `next=home`이면 홈이다. 그 밖의 `next`(외부 주소, `//` 주소, 다른 경로, 값 두 개)는 로그인 시도를 만들지 않고 본문 없는 400으로 거부한다. 선택한 목적지는 서버의 로그인 시도 기록에 보관하므로 콜백 요청은 목적지를 바꿀 수 없다.
+로그인 뒤 돌아갈 곳은 시작 요청의 고정된 선택 값으로 정한다. `next`가 없으면 체크인, `next=clips`이면 영상함, `next=home`이면 홈, `next=poster`이면 포스터의 첫 태깅 안내다. 그 밖의 `next`(외부 주소, `//` 주소, 다른 경로, 값 두 개)는 로그인 시도를 만들지 않고 본문 없는 400으로 거부한다. 선택한 목적지는 서버의 로그인 시도 기록에 보관하므로 콜백 요청은 목적지를 바꿀 수 없다.
 로그인 시도마다 생성한 state·nonce·PKCE verifier를 서버에 보관하고, 브라우저에는 5분짜리 일회용 식별자만 쿠키로 보낸다.
 같은 PostgreSQL을 쓰는 서버들은 `login_attempts`에 일회용 식별자의 SHA-256 해시를 키로 로그인 시도를 공유한다. 시작한 서버가 종료돼도 다른 서버가 콜백을 처리한다.
 쿠키와 state가 각각 하나이고 모두 일치할 때만 만료 전 시도를 한 번 소비한다. 잘못된 state는 시도를 지우지 않는다. 취소도 시도를 소비하며, 공급자에게 코드를 보내기 전에 삭제를 커밋하므로 교환에 실패하면 로그인을 다시 시작해야 한다.
 체크인과 영상함에서 취소하면 세션을 발급하지 않고 `/gyms/theclimb-seongsu/checkin?error=access_denied` 또는 `/clips?error=access_denied`로 보낸다. 같은 시작 경로로 다시 로그인할 수 있다. 정상 콜백은 서명과 클레임을 검증한 뒤 issuer와 subject로 회원을 찾고 서버가 생성한 32바이트 난수로 새 세션을 발급한다.
 브라우저는 `__Host-checkin-session` 쿠키(Secure, HttpOnly, SameSite=Lax, Path=/, `Max-Age`는 세션 수명)를 받고 체크인은 `/gyms/theclimb-seongsu/checkin/sticker`, 영상함은 `/clips`로 이동한다. 쿠키 수명과 DB의 `expires_at`은 같은 세션 수명을 따른다. 세션 만료는 서버가 매 요청에서 검사한다.
 
-홈은 [마이그레이션 0014](../../packages/db/README.md#0014-로그인-후-복귀-목적지)가 필요하다. 홈에서 로그인에 성공하면 같은 세션을 발급하고 `/`로 보낸다. 취소하면 `/?error=access_denied`, 인증이나 세션 발급에 실패하면 `/?error=login_failed`로 보낸다. 이때 로그인 시도 쿠키를 지우며, 재시도하려면 `?next=home`으로 새로 시작한다. 로그인 복귀로 인쇄 작업을 만들지 않는다.
-시도와 브라우저가 일치하지 않거나 시도가 만료됐거나 저장된 목적지를 서버가 지원하지 않으면 코드 교환과 화면 이동 없이 400으로 거부한다. 포스터와 현장 로그인은 아직 지원하지 않는다.
+홈과 포스터는 [마이그레이션 0014](../../packages/db/README.md#0014-로그인-후-복귀-목적지)가 필요하다. 홈에서 로그인에 성공하면 같은 세션을 발급하고 `/`로 보낸다. 취소하면 `/?error=access_denied`, 인증이나 세션 발급에 실패하면 `/?error=login_failed`로 보낸다. 이때 로그인 시도 쿠키를 지우며, 재시도하려면 `?next=home`으로 새로 시작한다. 로그인 복귀로 인쇄 작업을 만들지 않는다.
+포스터 로그인에 성공하면 `/?entrance=poster`로 돌아간다. 취소하면 `&error=access_denied`, 인증이나 세션 발급에 실패하면 `&error=login_failed`만 붙인다. 로그인 시도 쿠키는 지우며, 재시도는 `?next=poster`로 새로 시작한다.
+시도와 브라우저가 일치하지 않거나 시도가 만료됐거나 저장된 목적지를 서버가 지원하지 않으면 코드 교환과 화면 이동 없이 400으로 거부한다. 현장 로그인은 별도로 연결한다.
 
 `GET /api/session`은 유효한 세션이면 204, 세션이 없거나 만료·폐기되었으면 401을 반환한다. 두 응답 모두 본문이 없고 `Cache-Control: no-store`이며 회원 정보를 돌려주지 않는다.
 `GET /api/session`의 401에만 `X-Sign-In`을 보낸다. 개발 모드에서는 루프백 연결만 `enabled`이고, 로그인을 끈 서버에서는 항상 `disabled`다.
@@ -146,7 +147,7 @@ Google 모드에서는 같은 DB에 아직 만료되지 않은 로그인 시도�
 
 Google 로그인 실패 응답은 본문이 없고 `Cache-Control: no-store`다. 모듈은 주입한 `report` 함수에 `outcome`과 `reason`만 전달한다. 두 값은 코드에 정한 단어뿐이라서 요청한 목적지, 인가 코드, 토큰, client secret, 클레임, 공급자 오류 설명이 섞이지 않는다. 예상하지 못한 예외도 모듈 전용 filter가 받으므로 Nest 기본 처리기가 메시지와 stack을 기록하지 않는다.
 
-다음 표는 기본 응답 코드다. 유효한 홈 로그인 시도를 소비한 뒤의 실패는 진단 분류를 유지하고 302로 재시도 화면에 돌려보낸다.
+다음 표는 기본 응답 코드다. 유효한 홈 또는 포스터 로그인 시도를 소비한 뒤의 실패는 진단 분류를 유지하고 302로 재시도 화면에 돌려보낸다.
 
 | 상태 | `outcome` | 의미 | `reason` |
 |---|---|---|---|
@@ -183,7 +184,7 @@ Google 로그인 실패 응답은 본문이 없고 `Cache-Control: no-store`다.
 
 ### 개발용 로그인 (로컬 전용)
 
-`buildApi`에 `login: { dev: true, sessionSeconds }`를 주면 Google 대신 `DevLoginModule`이 같은 시작 경로를 받아 회원 A·B 선택 화면으로 보낸다. 선택 링크는 시작할 때 받은 `next=clips` 또는 `next=home`을 유지한다. 시작과 회원 선택 모두 Google과 같은 목적지 규칙을 검사하며, 잘못된 값은 본문 없는 400과 `Cache-Control: no-store`로 거부한다.
+`buildApi`에 `login: { dev: true, sessionSeconds }`를 주면 Google 대신 `DevLoginModule`이 같은 시작 경로를 받아 회원 A·B 선택 화면으로 보낸다. 선택 링크는 시작할 때 받은 `next=clips`, `next=home` 또는 `next=poster`를 유지한다. 시작과 회원 선택 모두 Google과 같은 목적지 규칙을 검사하며, 잘못된 값은 본문 없는 400과 `Cache-Control: no-store`로 거부한다.
 회원을 선택해야 `urn:chalkcut:dev-login` issuer로 `resolveVerifiedAccount`와 서비스 세션 발급을 거친다. 잘못된 회원 값은 400이고, 루프백이 아닌 연결은 404다.
 `npm test`의 개발용 로그인 시험은 Chromium(http)과 WebKit(임시 인증서의 https 프록시)으로 쿠키 저장과 등록을 확인하며, Playwright 브라우저와 `openssl`이 필요하다.
 

@@ -32,10 +32,11 @@ after(() => server.close())
 
 const enabled = { status: 401, headers: { 'X-Sign-In': 'enabled' } }
 for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
-  async function open(t: TestContext, mode?: 'dev' | 'disabled') {
+  async function open(t: TestContext, mode?: 'dev' | 'disabled', mobile = false) {
     const browser = await browserType.launch()
     t.after(() => browser.close())
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, ignoreHTTPSErrors: true })
+    const options = { viewport: { width: 390, height: 844 }, ignoreHTTPSErrors: true, isMobile: mobile, hasTouch: mobile }
+    const page = await browser.newPage(options)
     page.setDefaultTimeout(5000)
     await page.addInitScript(() => {
       const request = window.fetch
@@ -52,7 +53,8 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     const wait = Promise.withResolvers<void>()
     t.after(() => wait.resolve())
     const login = page.getByRole('button', { name: 'Sign in with Google' })
-    return { page, wait, origin: mode ? await serve(t, dist, mode) : origin, login, starts, heading: page.locator('dialog[open] h2, h1').first() }
+    return { page, wait, origin: mode ? await serve(t, dist, mode) : origin, login, starts, heading: page.locator('dialog[open] h2, h1').first(),
+      anotherPage: () => browser.newPage(options) }
   }
 
   const entrance = '/?entrance=qr'
@@ -60,6 +62,82 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
   const canceled = '?error=access_denied'
   const session = '**/api/session'
   const tab = browserType === webkit && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  const poster = '/?entrance=poster'
+  function posterRequests(page: import('playwright').Page) {
+    const requests: string[] = []
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname
+      if (path.startsWith('/api/')) requests.push(r.method() + ' ' + path)
+    })
+    return requests
+  }
+  for (const [error, message, action, member] of [
+    ['', '', 'Sign in with Google', 'A'],
+    ['access_denied', 'Sign-in canceled.', 'Continue with Google', 'B'],
+    ['login_failed', 'We couldn’t sign you in.', 'Try again with Google', 'A'],
+  ]) {
+    test(`${engine}: poster ${error || 'sign-in'} returns to the first tap without printing`, async t => {
+      const { page, origin, starts, heading } = await open(t, 'dev', true)
+      const requests = posterRequests(page)
+      await page.goto(origin + poster + (error && '&error=' + error))
+      assert.equal(await heading.textContent(), 'Watch your climbs.')
+      assert.deepEqual(await page.getByRole('alert').allTextContents(), message ? [message] : [])
+      await page.getByRole('button', { name: action }).tap()
+      const picker = page.getByRole('link', { name: 'Sign in as member ' + member })
+      await picker.waitFor()
+      const auth = '/api/gyms/theclimb-seongsu/auth/'
+      assert.deepEqual(await starts(), [origin + auth + 'google?next=poster'])
+      await picker.press('Enter')
+      await page.waitForURL(origin + poster)
+      assert.equal(await heading.textContent(), 'Tap here.')
+      assert.deepEqual(requests, ['GET /api/session', 'GET ' + auth + 'google', 'GET ' + auth + 'dev', 'GET ' + auth + 'dev', 'GET /api/session'])
+    })
+  }
+  test(`${engine}: poster keeps two mobile browser sessions separate`, async t => {
+    const { page: first, origin, anotherPage } = await open(t, 'dev', true)
+    const second = await anotherPage()
+    second.setDefaultTimeout(5000)
+    for (const [page, member] of [[first, 'A'], [second, 'B']] as const) {
+      await page.goto(origin + poster)
+      assert.equal(await page.locator('h1').textContent(), 'Watch your climbs.')
+      await page.getByRole('button', { name: 'Sign in with Google' }).tap()
+      await page.getByRole('link', { name: 'Sign in as member ' + member }).press('Enter')
+      await page.waitForURL(origin + poster)
+      assert.equal(await page.locator('h1').textContent(), 'Tap here.')
+    }
+    await first.context().clearCookies()
+    await first.reload()
+    assert.equal(await first.locator('h1').textContent(), 'Watch your climbs.')
+    await second.reload()
+    assert.equal(await second.locator('h1').textContent(), 'Tap here.')
+  })
+  test(`${engine}: signed-in poster checks only the current session on entry, reload and restore`, async t => {
+    const { page, login, heading } = await open(t, undefined, true)
+    const requests = posterRequests(page)
+    let signedIn = true
+    await page.route(session, route => route.fulfill(signedIn ? { status: 204 } : enabled))
+    await page.goto(origin + poster)
+    assert.equal(await heading.textContent(), 'Tap here.')
+    assert.ok(await page.getByRole('img', { name: 'Unlocked phone next to the station’s NFC mark' }).isVisible())
+    assert.ok(await page.getByText('NFC', { exact: true }).isVisible())
+    assert.deepEqual(await page.locator('p').allTextContents(), ['Hold your unlocked phone near the station’s NFC mark.', 'If a notification appears, open it.'])
+    assert.equal(await page.locator('button, a, form, video').count(), 0)
+    await page.reload()
+    assert.equal(await heading.textContent(), 'Tap here.')
+    const restore = () => page.evaluate(() => {
+      dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      const cleared = !document.querySelector('h1')
+      dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      return cleared
+    })
+    assert.ok(await restore())
+    assert.equal(await heading.textContent(), 'Tap here.')
+    signedIn = false
+    assert.ok(await restore())
+    await login.waitFor()
+    assert.equal(await heading.textContent(), 'Watch your climbs.')
+    assert.deepEqual(requests, Array(4).fill('GET /api/session'))
+  })
   test(`${engine}: home signs in and returns to the first visit without printing`, async t => {
     const { page, origin, starts, login, heading } = await open(t, 'dev')
     const writes: string[] = []

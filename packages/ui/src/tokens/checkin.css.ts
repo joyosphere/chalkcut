@@ -27,6 +27,10 @@ const [entryTheme, entryContract] = createTheme({
   hero: `550 min(16.7vw,12.8dvh)/.95 ${bodoni},Georgia`, mobileTitle: `530 16.8cqw/.92 ${bodoni},Georgia`,
   instruction: `600 min(5.3vw,4.5dvh)/1.02 ${sans},sans-serif`, caption: `4.2cqw/1.15 ${sans},sans-serif`,
   dialog: `16px/1.42 ${sans},sans-serif`, dialogTitle: `600 25px/1.08 ${sans},sans-serif`,
+  tap: {
+    offset: '17%', phoneLeft: '-23%', phoneTop: '18%',
+    left: '19%', bottom: '12%', inset: '1% 6%', size: 'clamp(1rem,6vw,2rem)',
+  },
   print: {
     wall: '#0a0b09', gap: 'clamp(16px,3svh,32px)', headerGap: '10px',
     inset: 'max(22px,env(safe-area-inset-top)) max(min(5.8vw,32px),env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(min(5.8vw,32px),env(safe-area-inset-left))',

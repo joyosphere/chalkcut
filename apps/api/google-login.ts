@@ -196,12 +196,13 @@ class GoogleLoginController {
     const handles = cookies?.map(c => c.slice(cookieName.length + 1)) ?? [];
     const query = new URL(req.url, 'https://checkin.invalid').searchParams;
     const result = await this.login.finish(handles, query);
-    if ('failure' in result && result.destination?.next !== 'home') return fail(res, this.options.report, result.failure);
-    res.header('Cache-Control', 'no-store').header('Set-Cookie', cookieName + '=; ' + cookieAttrs + '; Max-Age=0');
+    const clearAttempt = () => res.header('Cache-Control', 'no-store').header('Set-Cookie', cookieName + '=; ' + cookieAttrs + '; Max-Age=0');
     if ('failure' in result) {
+      if (!result.destination || !('failed' in result.destination)) return fail(res, this.options.report, result.failure);
       this.options.report(result.failure);
-      return res.redirect(destinations.home.failed, 302);
+      return clearAttempt().redirect(result.destination.failed, 302);
     }
+    clearAttempt();
     if (!result.sessionCookie) return res.redirect(result.destination.canceled, 302);
     return res.header('Set-Cookie', result.sessionCookie).redirect(result.destination.done, 302);
   }
