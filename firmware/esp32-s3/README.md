@@ -657,3 +657,39 @@ node --input-type=module -e '
   await start();
 ' -- station-server "$list" "$out/station_markers.h" < "$hash_file"
 ```
+
+## 시리얼 입력과 부팅 확인
+
+격리 시험 앱에서 사용할 두 모듈을 호스트에서 검사했다. 기존 앱의 빌드 목록은 그대로다. UART와 GPIO, USB 인터페이스 확보, 인증서와 서버 요청을 묶는 앱은 아직 빌드하지 않았다. [장비 시험](T17.md#시리얼-입력과-부팅-확인)은 미실행이다.
+
+### 시리얼 입력을 넘기는 순서
+
+- [입력 버퍼](main/station_serial.h)는 정적 저장 공간에 두고 부팅 때 한 번만 0으로 초기화한다. 생산자 하나가 [UART에서 읽은 바이트](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/peripherals/uart.html#receive-data)를 순서대로 `station_serial_push`에 넘긴다. 생산자는 작업을 조회하거나 전송하는 동안에도 실행할 수 있어야 한다.
+- 32,768바이트는 9,600 baud, 8N1을 가정하면 빈 상태에서 약 34.1초 분량이다. 시작 1비트, 데이터 8비트, 정지 1비트로 초당 최대 960바이트이므로 인수 5초, 결과 대기 10초, 보고 5초 동안 19,200바이트가 들어온다. 실제 처리 시간은 더 길어질 수 있다. 카운터 두 개와 드라이버 수신 공간은 별도다. 장비의 전송 속도와 여유 메모리는 통합 때 확인한다.
+- 가득 차면 함수가 거짓을 반환하며 기존 입력을 덮어쓰지 않는다. 생산자가 거절된 바이트를 보관하고 자리가 날 때 같은 바이트부터 다시 넘긴다. 뒤의 바이트를 먼저 넘기지 않는다. [드라이버에서 유실](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/peripherals/uart.html#enumerations)이 발생하면 잘린 명령을 이어 붙이지 않도록 앱이 입력 처리와 조회를 중단하고 원인 제거 후 재부팅한다.
+- 작업을 맡은 태스크 하나만 `station_serial_step`을 호출한다. 한 번에 가장 오래된 바이트 하나를 꺼내 버퍼의 해당 칸을 지우고 [실행 함수](main/station_loop.h)에 0~255로 전달한다. 비어 있으면 -1을 전달하고 재진입하면 아무것도 꺼내지 않는다. 입력 모듈은 출력을 하지 않는다. 앱은 유휴 시 태스크를 쉬게 하고 실행 함수가 허용한 한 줄에만 LF를 붙여 기록한다.
+
+### 부팅마다 프린터 확인
+
+[확인 상태](main/station_boot.h)는 부팅마다 0으로 시작한다. 장비 담당자가 이전 작업과 응답이 남아 있지 않고 용지 상태가 적절한지 확인한 뒤 BOOT 버튼을 누른다. 앱은 버튼을 눌렀을 때 참을 `station_boot_sample`에 넘긴다. 부팅 뒤 버튼이 놓인 상태를 먼저 관찰해야 다음 누름에서 한 번만 참을 돌려준다. 리셋부터 계속 누른 상태나 확인 후 다시 누른 동작으로 시작하지 않는다.
+
+확인 전에도 시리얼 설정과 최초 영속 보류 검사는 진행한다. 앱은 `station_boot_confirmed`가 참이 될 때까지 USB 전송과 서버 요청을 막는다. 확인 뒤에도 영속 보류가 있으면 작업을 받지 않는다. 버튼은 보류를 해제하지 않는다. 인터페이스를 확보하고 [장치](main/station_usb.h)를 한 번 연결한 뒤에만 조회를 허용한다. 이 절차는 격리 시험에만 적용한다. 현장의 무인 재시작 방식은 미정이다.
+
+### 입력 모듈 호스트 시험
+
+ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [시험](test/station_input.c)은 실행 함수 대역으로 한 작업 중 들어오는 입력과 로그를 관찰하고, 별도 스레드로 동시 입력도 검사한다. BOOT은 누름 여부만 전달한다.
+
+```sh
+set -eu
+out=$(mktemp -d)
+for opt in plain sanitized; do
+    set -- -std=c11 -Wall -Wextra -Werror -pthread -Imain
+    if [ "$opt" = sanitized ]; then set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all; fi
+    cc "$@" test/station_input.c main/station_serial.c main/station_boot.c -o "$out/$opt"
+    "$out/$opt" >"$out/output"
+    test ! -s "$out/output"
+done
+for unit in station_serial station_boot; do
+    xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c "main/$unit.c" -o "$out/$unit.o"
+done
+```
