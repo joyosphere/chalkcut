@@ -1,12 +1,24 @@
 #include "station_boot.h"
 
-bool station_boot_sample(StationBoot *boot, bool pressed) {
-    if (*boot == BOOT_WAIT_RELEASE && !pressed) *boot = BOOT_WAIT_PRESS;
-    if (*boot != BOOT_WAIT_PRESS || !pressed) return false;
-    *boot = BOOT_CONFIRMED;
-    return true;
+bool station_boot_sample(StationBoot *boot, bool pressed, int64_t now) {
+    if (boot->confirmed) return false;
+    if (!boot->sampled || now < boot->last || now - boot->last > BOOT_MAX_GAP_US) {
+        *boot = (StationBoot){.sampled = true, .pressed = pressed, .since = now};
+    }
+    boot->last = now;
+    if (pressed == boot->pressed) return false;
+
+    int64_t elapsed = now - boot->since;
+    boot->since = now;
+    boot->pressed = pressed;
+    if (pressed) {
+        boot->armed = elapsed >= BOOT_RELEASE_US;
+    } else {
+        boot->confirmed = boot->armed && elapsed >= BOOT_MIN_PRESS_US && elapsed <= BOOT_MAX_PRESS_US;
+    }
+    return boot->confirmed;
 }
 
 bool station_boot_confirmed(const StationBoot *boot) {
-    return *boot == BOOT_CONFIRMED;
+    return boot->confirmed;
 }

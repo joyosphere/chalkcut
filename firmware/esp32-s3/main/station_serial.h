@@ -3,7 +3,8 @@
 #include "station_loop.h"
 
 // Zero once in static storage. Exactly one producer and one loop owner.
-// 9600 baud, 8N1: 960 bytes/s, over 34 seconds from empty.
+// 32768 bytes from empty, 8N1: ~34.1 s at 9600 baud, ~2.84 s at 115200.
+// The caller must size upstream storage for its actual baud rate and stalls.
 enum { STATION_SERIAL_CAPACITY = 32768 };
 typedef struct {
     _Atomic uint32_t read, written;

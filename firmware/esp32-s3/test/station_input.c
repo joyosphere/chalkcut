@@ -1,6 +1,7 @@
 #include "station_boot.h"
 #include "station_serial.h"
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -8,25 +9,101 @@ static int tests, failures;
 #define CHECK(name, expr) do { tests++; if (!(expr)) { failures++; \
     fprintf(stderr, "%s:%d " #name ": " #expr "\n", __FILE__, __LINE__); } } while (0)
 
+static StationBoot button;
+static int64_t now;
+static unsigned clicks;
+
+static void level(bool down, int64_t duration) {
+    while (duration > 0) {
+        clicks += station_boot_sample(&button, down, now);
+        int64_t step_us = duration > 20000 ? 20000 : duration;
+        now += step_us;
+        duration -= step_us;
+    }
+}
+
+static void reset(void) {
+    button = (StationBoot){0};
+    clicks = 0;
+}
+
+static bool pending(void) { return !clicks && !station_boot_confirmed(&button); }
+static bool confirmed(void) { return clicks == 1 && station_boot_confirmed(&button); }
+
+static void click(int64_t released, int64_t pressed) {
+    level(false, released);
+    level(true, pressed);
+    level(false, 20000);
+}
+
 static void boot(void) {
-    StationBoot b = {0};
-    CHECK(before_press, !station_boot_confirmed(&b));
-    bool first = station_boot_sample(&b, true);
-    bool held = station_boot_sample(&b, true);
-    CHECK(held_at_reset, !first && !held && !station_boot_confirmed(&b));
-    CHECK(release_only, !station_boot_sample(&b, false) && !station_boot_confirmed(&b));
-    CHECK(new_press, station_boot_sample(&b, true) && station_boot_confirmed(&b));
-    CHECK(still_down, !station_boot_sample(&b, true) && station_boot_confirmed(&b));
-    bool up = station_boot_sample(&b, false);
-    CHECK(second_press, !up && !station_boot_sample(&b, true) && station_boot_confirmed(&b));
-    StationBoot next = {0};
-    CHECK(next_boot, !station_boot_confirmed(&next) && !station_boot_sample(&next, false) &&
-                     station_boot_sample(&next, true) && station_boot_confirmed(&next));
+    CHECK(before_press, pending());
+    level(true, 40000);
+    CHECK(held_at_reset, pending());
+    level(false, 20000);
+    level(true, 20000);
+    CHECK(release_bounce, pending());
+    reset();
+    level(true, 500000);
+    level(false, 300000);
+    CHECK(release_only, pending());
+    level(true, 20000);
+    CHECK(single_noise, pending());
+    level(false, 20000);
+    CHECK(noise_end, pending());
+    reset();
+    click(200000, 50000);
+    CHECK(short_press, pending());
+    reset();
+    click(200000, 99999);
+    CHECK(below_min, pending());
+    reset();
+    click(199999, 120000);
+    CHECK(early_press, pending());
+    reset();
+    click(200000, 2500000);
+    CHECK(long_press, pending());
+    click(160000, 120000);
+    CHECK(rearm_release, pending());
+    click(200000, 120000);
+    CHECK(rearmed, confirmed());
+    reset();
+    click(200000, 2000001);
+    CHECK(above_max, pending());
+    reset();
+    level(false, 180000);
+    now += 30001;
+    click(40000, 120000);
+    CHECK(release_gap, pending());
+    reset();
+    level(false, 200000);
+    level(true, 120000);
+    now += 30001;
+    level(false, 20000);
+    CHECK(press_gap, pending());
+    reset();
+    level(false, 200000);
+    level(true, 100000);
+    CHECK(still_down, pending());
+    level(false, 20000);
+    CHECK(new_press, confirmed());
+    click(200000, 120000);
+    CHECK(second_press, confirmed());
+    reset();
+    CHECK(next_boot, pending());
+    click(200000, 2000000);
+    CHECK(max_press, confirmed());
+    reset();
+    level(false, 180000);
+    now += 30000;
+    click(20000, 120000);
+    CHECK(max_gap, confirmed());
 }
 
 static StationSerial serial;
 static StationLoop loop;
-static int bytes[STATION_SERIAL_CAPACITY + 3];
+enum { STREAM = 3 * STATION_SERIAL_CAPACITY };
+static int bytes[STREAM + 3];
 static size_t calls, lines;
 static bool cycling, accepted, full, nested, unexpected, racing;
 
@@ -80,10 +157,16 @@ static void during_cycle(void) {
     CHECK(drained, calls == STATION_SERIAL_CAPACITY + 3 && bytes[calls - 1] == -1);
 }
 
+static atomic_bool refused, done;
+
 static void *producer(void *unused) {
     (void)unused;
-    for (size_t i = 0; i < STATION_SERIAL_CAPACITY; i++)
-        if (!station_serial_push(&serial, (uint8_t)(i + 1))) return &serial;
+    for (size_t i = 0; i < STREAM; i++)
+        while (!station_serial_push(&serial, (uint8_t)(i + 1))) {
+            atomic_store(&refused, true);
+            sched_yield();
+        }
+    atomic_store(&done, true);
     return NULL;
 }
 
@@ -93,11 +176,13 @@ static void concurrent(void) {
     pthread_t thread;
     void *result;
     if (pthread_create(&thread, NULL, producer, NULL)) { CHECK(start_thread, false); return; }
-    for (size_t i = 0; i < STATION_SERIAL_CAPACITY; i++) step();
+    while (!atomic_load(&refused) && !atomic_load(&done)) sched_yield();
+    while (!atomic_load(&done)) step();
     if (pthread_join(thread, &result)) { CHECK(join_thread, false); return; }
     for (size_t i = 0; i < STATION_SERIAL_CAPACITY; i++) step();
-    bool ordered = calls == STATION_SERIAL_CAPACITY;
-    for (size_t i = 0; i < STATION_SERIAL_CAPACITY; i++)
+    CHECK(concurrent_retry, atomic_load(&refused) && calls == STREAM);
+    bool ordered = calls == STREAM;
+    for (size_t i = 0; i < STREAM; i++)
         if (bytes[i] != (uint8_t)(i + 1)) ordered = false;
     CHECK(concurrent_order, !result && ordered);
 }
