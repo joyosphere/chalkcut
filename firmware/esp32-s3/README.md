@@ -713,7 +713,7 @@ done
 
 ## PN532 휴대폰 태깅 시험
 
-[독립 앱](pn532/main/trial.c)은 ELECHOUSE NFC MODULE V3의 HSU(스위치 1·2 OFF)를 쓴다. ESP32-S3-DevKitC-1 v1.1의 UART1은 TX GPIO17→RXD, RX GPIO18←TXD, 115200 8N1이다. [NXP 매뉴얼](https://www.nxp.com/docs/en/user-guide/141520.pdf) §6.3.2, §7.2.11, §7.3.14~17에 따라 모듈을 깨우고 수동 모드의 Type 4 태그로 응답한다. 읽기 전용 NDEF 파일에는 합성 HTTPS 주소 한 건만 둔다. 플래시 초기화, 네트워크 접속과 출력은 하지 않는다.
+[독립 앱](pn532/main/trial.c)은 ELECHOUSE NFC MODULE V3의 HSU(스위치 1·2 OFF)를 쓴다. ESP32-S3-DevKitC-1 v1.1의 UART1은 TX GPIO17→RXD, RX GPIO18←TXD, 115200 8N1이다. [NXP 매뉴얼](https://www.nxp.com/docs/en/user-guide/141520.pdf) §6.2.2.2, §6.3.2, §7.2.11, §7.3.14~17에 따라 모듈을 깨우고 수동 모드의 Type 4 태그로 응답한다. 읽기 전용 NDEF 파일에는 합성 HTTPS 주소 한 건만 둔다. 플래시 초기화, 네트워크 접속과 출력은 하지 않는다.
 
 ESP-IDF v5.5.7 환경을 연 뒤 이 문서가 있는 디렉터리에서 [호스트 검사](pn532/host.c)와 빌드만 실행한다.
 
@@ -728,6 +728,6 @@ esptool.py --chip esp32s3 image_info "$out/build/pn532_trial.bin"
 
 빌드 출력에 나오는 플래시 명령은 실행하지 않는다. RAM 전용 설정 두 개와 이미지의 DRAM·IRAM·RTC_DATA 구간, IRAM 진입점, 체크섬과 해시를 확인한다. 장비 사용은 별도 확인을 거친다.
 
-- `PN WAIT`는 모듈이 대기 명령을 수신했다는 뜻이다. 한 번에 최대 60초간 활성화 응답을 기다린다. 초기 통신은 최대 세 번 시도하고 태깅도 세 번 연속 실패하면 `PN STOP`으로 종료한다.
+- `PN WAIT`는 모듈이 대기 명령을 수신했다는 뜻이다. 한 번에 최대 60초간 활성화 응답을 기다린다. 초기 통신은 최대 세 번 시도한다. 태깅이 세 번 연속 실패하면 모듈을 깨워 대기 명령을 취소하는 ACK 프레임을 보낸다. `PN STOP`은 앱의 종료를 뜻한다. 모듈은 취소에 응답하지 않으므로 표식만으로 취소 성공을 확인할 수 없다.
 - `PN TAP`은 카드 활성화, `PN NDEF`는 길이 또는 본문의 읽기 응답 전송을 뜻한다. 태그를 떼면 파일 선택이 초기화된다. 표식만으로 휴대폰에서 주소가 열렸다고 판단할 수 없다.
 - 장비 담당자가 [Apple의 백그라운드 읽기 조건](https://developer.apple.com/documentation/corenfc/adding-support-for-background-tag-reading)에 맞춰 iPhone 16 Pro의 잠금을 풀고 카메라와 지갑을 닫은 뒤 태그한다. 필요하면 알림을 눌러 시험 페이지가 열리는지 확인한다. 주소 원문은 남기지 않는다.

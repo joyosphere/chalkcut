@@ -19,13 +19,14 @@ static int receive(uint8_t *p, int n, int ms) {
 }
 #endif
 
+static const uint8_t ack[] = {0,0,255,0,255,0};
 // PN532 normal frames only. The caller supplies 64 bytes for the response.
 static int command(uint8_t cmd, const uint8_t *data, int n, uint8_t *reply) {
     uint8_t frame[64] = {0, 0, 255, n+2, -n-2, 0xd4, cmd};
     if (n) memcpy(frame+7, data, n);
     for (int i = 5; i < n+7; ++i) frame[n+7] -= frame[i];
     if (!transmit(frame, n+9) || !receive(frame, 6, 200) ||
-        memcmp(frame, "\0\0\xff\0\xff\0", 6)) return -1;
+        memcmp(frame, ack, sizeof ack)) return -1;
     if (cmd == 0x8c) puts("PN WAIT");
     if (!receive(frame, 1, cmd == 0x8c ? 60000 : 1000) || !receive(frame+1, 4, 100) ||
         memcmp(frame, "\0\0\xff", 3) || frame[3]+frame[4] != 256) return -1;
@@ -109,8 +110,10 @@ void app_main(void) {
 #endif
     if (start()) {
         for (int missed = 0; missed < 3;) {
-            if (tap()) missed = 0;
-            else if (++missed < 3 && !wake()) break;
+            if (tap()) { missed = 0; continue; }
+            if (!wake()) break;
+            // A new command aborts the previous one. On exit, send ACK instead.
+            if (++missed == 3) transmit(ack, sizeof ack);
         }
     }
     puts("PN STOP");

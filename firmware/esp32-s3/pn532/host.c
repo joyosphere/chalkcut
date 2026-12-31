@@ -12,7 +12,7 @@ static const uint8_t read_len[] = {0,0xb0,0,0,2}, read_body[] = {0,0xb0,0,2,16};
 static const uint8_t body[] = "\xd1\x01\x0cU\x04" "example.org";
 static int wakes, probes, bad, silent, taps, step, replies, waited;
 static uint8_t rx[80], sent[15][32];
-static int left, pos, fault;
+static int left, pos, fault, last_wakes, cancelled;
 static void pause_ms(int ms) { waited = ms; left = 0; }
 static int receive(uint8_t *p, int n, int ms) {
     assert(ms > 0 && ms <= 60000);
@@ -24,6 +24,11 @@ static int receive(uint8_t *p, int n, int ms) {
 }
 static int transmit(const uint8_t *p, int n) {
     if (n == 2 && p[0] == 85 && p[1] == 85) { ++wakes; waited = 0; return 1; }
+    if (n == 6 && !memcmp(p, "\0\0\xff\0\xff\0", 6)) {
+        assert(taps == 3 && fault == 5 && !left && waited >= 10 && wakes > last_wakes);
+        ++cancelled;
+        return 1;
+    }
     assert(n >= 9 && p[3] == n-7 && !memcmp(p, "\0\0\xff", 3) && p[5] == 0xd4 && !p[n-1]);
     uint8_t sum = 0, cmd = p[6], data[32] = {0};
     for (int i = 3; i < n; ++i) sum += p[i];
@@ -37,6 +42,7 @@ static int transmit(const uint8_t *p, int n) {
     else if (cmd == 0x8c) {
         assert(n == 46 && !memcmp(p+7, "\5\4\0", 3) && p[13] == 0x20 && !p[42] && !p[43]);
         ++taps;
+        last_wakes = wakes;
         step = 0;
         memcpy(data, "\x08\xe0\x80", len = 3);
     } else if (cmd == 0x86) {
@@ -108,7 +114,8 @@ int main(void) {
     taps = probes = wakes = 0;
     fault = 5; // ACK, then no external RF field.
     app_main();
-    CHECK(idle_retry, taps == 3 && probes == 1 && wakes == 3);
+    CHECK(idle_retry, taps == 3 && probes == 1 && last_wakes == 3);
+    CHECK(cancel_wait, cancelled == 1 && wakes == 4);
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }
