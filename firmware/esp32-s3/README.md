@@ -657,3 +657,44 @@ node --input-type=module -e '
   await start();
 ' -- station-server "$list" "$out/station_markers.h" < "$hash_file"
 ```
+
+## 시리얼 입력과 부팅 확인
+
+격리 시험 앱에서 사용할 두 모듈을 호스트에서 검사했다. 기존 앱의 빌드 목록은 그대로다. UART와 GPIO, USB 인터페이스 확보, 인증서와 서버 요청을 묶는 앱은 아직 빌드하지 않았다. [장비 시험](T17.md#시리얼-입력과-부팅-확인)은 미실행이다.
+
+### 시리얼 입력을 넘기는 순서
+
+- [입력 버퍼](main/station_serial.h)는 정적 저장 공간에 두고 부팅 때 한 번만 0으로 초기화한다. 생산자 하나가 [UART에서 읽은 바이트](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html#receive-data)를 순서대로 `station_serial_push`에 넘긴다. 생산자는 작업을 조회하거나 전송하는 동안에도 실행할 수 있어야 한다.
+- 용량은 32,768바이트다. 호출자가 설정한 전송 속도와 드라이버 여유에 따라 버틸 수 있는 시간이 달라진다. 8N1에서 한 바이트는 시작·정지 비트를 포함해 10비트다. 빈 버퍼는 9,600 baud에서 약 34.1초, 115,200 baud에서 약 2.84초 분량이다. 인수 5초, 결과 대기 10초, 보고 5초 동안 연속 입력은 각각 19,200바이트와 230,400바이트다. 실제 작업은 더 길어질 수 있다. 통합할 때 카운터 두 개와 드라이버 수신 공간을 별도로 확보하고 실제 속도에서 입력량을 제한하거나 수신 공간을 늘린다.
+- 가득 차면 함수가 거짓을 반환하며 기존 입력을 덮어쓰지 않는다. 생산자가 거절된 바이트를 보관하고 자리가 날 때 같은 바이트부터 다시 넘긴다. 뒤의 바이트를 먼저 넘기지 않는다. [드라이버에서 유실](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html#use-interrupts)이 발생하면 잘린 명령을 이어 붙이지 않도록 앱이 입력 처리와 조회를 중단하고 원인 제거 후 재부팅한다.
+- 작업을 맡은 태스크 하나만 `station_serial_step`을 호출한다. 한 번에 가장 오래된 바이트 하나를 꺼내 버퍼의 해당 칸을 지우고 [실행 함수](main/station_loop.h)에 0~255로 전달한다. 비어 있으면 -1을 전달하고 재진입하면 아무것도 꺼내지 않는다. 입력 모듈은 출력을 하지 않는다. 앱은 유휴 시 태스크를 쉬게 하고 실행 함수가 허용한 한 줄에만 LF를 붙여 기록한다.
+
+### 부팅마다 프린터 확인
+
+[확인 상태](main/station_boot.h)는 부팅마다 0으로 시작한다. 태스크 하나가 10~20ms 간격으로 버튼의 눌림 여부와 단조 시각(마이크로초)을 `station_boot_sample`에 넘긴다. 10ms보다 자주 읽으면 접점이 떨릴 때 짧은 놓임이 섞여 정상적인 누름도 거절될 수 있다. 이 보드에서는 시리얼 포트의 DTR이 BOOT과 같은 GPIO0을, RTS가 EN을 제어한다. 기존 연결을 유지하고 포트가 비어 있을 때만 `idf.py monitor --no-reset`으로 연다. 포트 개폐에 따른 [실물 시험](T17.md#시리얼-입력과-부팅-확인)은 미실행이다.
+
+> 200ms 이상 놓인 뒤 100ms~2초의 DTR 신호와 50ms 놓임이 이어지면 확인되며 소프트웨어로 구분할 수 없습니다.
+
+장비 담당자는 남은 작업과 응답이 없고 용지 상태가 적절한지 확인한다. BOOT이 200ms 이상 놓여 있으면 누르고 100ms 이상 2초 이하 유지한 뒤 놓는다. 놓인 상태가 50ms 이상 이어진 첫 표본에서 한 번만 참을 반환한다. 50ms가 되기 전에 다시 눌리면 앞선 누름 전체를 버린다. 리셋부터 누른 상태, 짧은 잡음, 2초를 넘긴 누름은 버리고 새로 200ms 이상 놓이기를 기다린다. 표본 간격이 50ms를 넘거나 시각이 뒤로 가면 이전 구간을 버리고 현재 표본부터 다시 잰다. 누르는 중에 관찰이 끊긴 경우에도 새로 200ms 이상 놓인 뒤에만 다음 누름을 인정한다.
+
+확인 전에도 시리얼 설정과 최초 영속 보류 검사는 진행한다. 앱은 `station_boot_confirmed`가 참이 될 때까지 USB 전송과 서버 요청을 막고 [실행 함수](main/station_loop.c)의 `settings`에서 거짓을 반환한다. `start`에서 거짓을 반환하면 이번 부팅 동안 조회가 중단되므로 확인 대기에 쓰지 않는다. 확인 뒤에도 영속 보류가 있으면 작업을 받지 않는다. 버튼은 보류를 해제하지 않는다. 인터페이스를 확보하고 [장치](main/station_usb.h)를 한 번 연결한 뒤에만 조회를 허용한다. 이 절차는 격리 시험에만 적용한다. 현장의 무인 재시작 방식은 미정이다.
+
+### 입력 모듈 호스트 시험
+
+ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [시험](test/station_input.c)은 실행 함수 대역으로 한 작업 중 들어오는 입력과 로그를 관찰하고, 별도 스레드에서 거절된 바이트를 재시도하며 버퍼 용량의 세 배인 98,304바이트를 보낸다. BOOT은 눌림 여부와 시각을 전달한다. 세 번째 빌드에는 ThreadSanitizer를 지원하는 호스트 컴파일러가 필요하다.
+
+```sh
+set -eu
+out=$(mktemp -d)
+for opt in plain sanitized thread; do
+    set -- -std=c11 -Wall -Wextra -Werror -pthread -Imain
+    if [ "$opt" = sanitized ]; then set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all; fi
+    if [ "$opt" = thread ]; then set -- "$@" -fsanitize=thread -fno-sanitize-recover=all; fi
+    cc "$@" test/station_input.c main/station_serial.c main/station_boot.c -o "$out/$opt"
+    "$out/$opt" >"$out/output"
+    test ! -s "$out/output"
+done
+for unit in station_serial station_boot; do
+    xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c "main/$unit.c" -o "$out/$unit.o"
+done
+```
