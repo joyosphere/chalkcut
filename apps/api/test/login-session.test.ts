@@ -1230,9 +1230,11 @@ async function stationTrial(t: TestContext, windowMs: 15000 | 30000 = 15000) {
     ({ tokenHash: digest(raw), station: 'entry', gym: options.gym, touchedAt: ++now, evidence });
   const reports = new Map<string, ReturnType<typeof contact>>();
   const successes = new Map<string, number>();
+  const claimed = new Set<string>();
   const nfcTrial = {
     station: 'entry', windowMs, markers: ['0001'], dictionaryVersion: 'v1',
     async readContact(key: string) { return reports.get(key); },
+    wasClaimed: (jobId: string) => claimed.has(jobId),
     readPrint(jobId: string) {
       const completedAt = successes.get(jobId);
       if (completedAt) return { jobId, completedAt, status: 'printed' as const };
@@ -1253,7 +1255,7 @@ async function stationTrial(t: TestContext, windowMs: 15000 | 30000 = 15000) {
     const res = await fetch(url, { method: 'POST', headers, body });
     return [res.status, res.headers.get('cache-control'), await res.text()];
   }
-  return { post, touch, reports, contact, url, successes, nfcTrial };
+  return { post, touch, reports, contact, url, successes, claimed, nfcTrial };
 }
 const empty = (status: number) => [status, 'no-store', ''];
 
@@ -1339,8 +1341,8 @@ test('L2H: a delayed report uses the Seoul processing day', async t => {
     [{ issued_on: '2026-11-26', issued_at: new Date(now) }]);
 });
 
-test('L2H: pending without candidates and a late success require a fresh tap for one same-ID reprint', async t => {
-  const { post, touch, nfcTrial, successes } = await stationTrial(t), cookie = await member();
+test('L2H: a fresh tap after a claim reprints without confirmation or candidates', async t => {
+  const { post, touch, nfcTrial, claimed } = await stationTrial(t), cookie = await member();
   const first = touch();
   assert.deepEqual(await post(cookie, first), empty(201));
   const { rows: [original] } = await db.query('SELECT id, issuance_id FROM print_jobs');
@@ -1348,14 +1350,12 @@ test('L2H: pending without candidates and a late success require a fresh tap for
   const pending = touch();
   assert.deepEqual(await post(cookie, pending), empty(409));
   await ledger(2, 1, 1);
-  const early = touch();
-  successes.set(original.id, ++now);
-  now += 1; // The pre-success tap reaches the server after the print succeeds.
-  for (const raw of [early, pending, first]) assert.deepEqual(await post(cookie, raw), empty(409));
+  claimed.add(original.id);
+  for (const raw of [pending, first]) assert.deepEqual(await post(cookie, raw), empty(409));
   const fresh = touch();
   assert.deepEqual(await post(cookie, fresh), empty(201));
   for (const raw of [fresh, touch()]) assert.deepEqual(await post(cookie, raw), empty(409));
-  await ledger(5, 1, 2);
+  await ledger(4, 1, 2);
   const jobs = await db.query(`SELECT issuance_id, marker_bits, uuid_extract_version(j.id) AS v FROM print_jobs j
     JOIN sticker_issuances i ON i.id = j.issuance_id JOIN tap_grants g ON g.id = j.reprint_grant_id WHERE g.token_hash = $1`, [digest(fresh)]);
   assert.deepEqual(jobs.rows, [{ issuance_id: original.issuance_id, marker_bits: '0001', v: 7 }]);
@@ -1456,6 +1456,7 @@ test('L3: only one UUIDv7 job ID is accepted and the caller cannot supply the ow
 
 async function reprintedJob(t: TestContext) {
   const trial = await issuedJob(t);
+  trial.claimed.add(trial.id);
   trial.successes.set(trial.id, ++now);
   assert.deepEqual(await trial.post(trial.cookie, trial.touch()), empty(201));
   const { rows: [{ id }] } = await db.query<{ id: string }>('SELECT id FROM print_jobs WHERE reprint_grant_id IS NOT NULL');
@@ -1540,7 +1541,8 @@ test('L3: mismatched, invalid or failed print lookups return an empty error', as
 });
 
 test('L5: owner GET checks each reprint against its request through now inclusive', async t => {
-  const { id, cookie, get, post, touch, successes } = await issuedJob(t);
+  const { id, cookie, get, post, touch, successes, claimed } = await issuedJob(t);
+  claimed.add(id);
   const start = now;
   successes.set(id, start + 10);
   now = start + 19;
@@ -1607,33 +1609,24 @@ test('L5: owner GET also checks a recorded first request later than issuance', a
   assert.deepEqual(await get(cookie), visible('printed'));
 });
 
-for (const scenario of ['lost response', 'legacy success'] as const) {
-  test(`L6: HTTP needs a fresh contact and server evidence after ${scenario} and keeps GET unknown`, async t => {
-    const { device, get, post, touch, reprint, reprintId: jobId, nfcTrial } = await reprintedJob(t);
-    const legacy = scenario === 'legacy success';
-    if (legacy) await db.query('UPDATE print_jobs SET requested_at = NULL WHERE id = $1', [jobId]);
-    const stale = touch();
-    const result = legacy ? { jobId, status: 'printed', completedAt: ++now }
-      : { jobId, status: 'unknown', responseLostAt: ++now };
-    const prior = nfcTrial.readPrint;
-    Object.assign(nfcTrial, { readPrint: (id: string) => id === jobId ? result : prior(id) });
-    assert.deepEqual(await get(device, reprint), visible('unknown'));
-    const raw = touch();
-    const claim = JSON.stringify({ token: raw, ready: true, queueEmpty: true });
-    assert.deepEqual(await post(device, claim, { 'content-type': 'application/json' }), empty(400));
-    assert.deepEqual(await post(device, raw, { 'x-printer-ready': 'true', 'x-queue-empty': 'true' }), empty(409));
-    Object.assign(nfcTrial, { readPrinter: () => ({ ready: true, queueEmpty: true }) });
-    assert.deepEqual(await post(device, raw), empty(409));
-    assert.deepEqual(await post(device, stale), empty(409));
-    const fresh = touch();
-    assert.deepEqual(await post(device, fresh), empty(201));
-    assert.deepEqual(await post(device, fresh), empty(409));
-    assert.deepEqual(await post(device, touch()), empty(409));
-    assert.deepEqual(await get(device, reprint), visible('unknown'));
-    provider.setSubject('member-b');
-    assert.deepEqual(await get(await member(), reprint), empty(404));
-    now = seoulMidnight;
-    assert.deepEqual(await get(device, reprint), empty(404));
-    await ledger(6, 1, 3);
-  });
-}
+test('L3: a claimed reprint stays unknown to its owner after another tap', async t => {
+  const { device, get, post, touch, reprint, reprintId, claimed, nfcTrial } = await reprintedJob(t);
+  t.mock.method(nfcTrial, 'readPrint', (jobId: string) => ({ jobId, status: 'unknown' }));
+  assert.deepEqual(await get(device, reprint), visible('unknown'));
+  const raw = touch();
+  const claim = JSON.stringify({ token: raw, claimed: true });
+  assert.deepEqual(await post(device, claim, { 'content-type': 'application/json' }), empty(400));
+  assert.deepEqual(await post(device, raw, { 'x-job-claimed': 'true' }), empty(409));
+  claimed.add(reprintId);
+  assert.deepEqual(await post(device, raw), empty(409));
+  const fresh = touch();
+  assert.deepEqual(await post(device, fresh), empty(201));
+  assert.deepEqual(await post(device, fresh), empty(409));
+  assert.deepEqual(await post(device, touch()), empty(409));
+  assert.deepEqual(await get(device, reprint), visible('unknown'));
+  provider.setSubject('member-b');
+  assert.deepEqual(await get(await member(), reprint), empty(404));
+  now = seoulMidnight;
+  assert.deepEqual(await get(device, reprint), empty(404));
+  await ledger(5, 1, 3);
+});

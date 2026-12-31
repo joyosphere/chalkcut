@@ -601,16 +601,16 @@ node firmware/esp32-s3/marker-list.mjs "$list" "$out/station_markers.h"
 node --test firmware/esp32-s3/test/marker-list.test.mjs
 ```
 
-헤더와 격리 서버에 한 번 읽은 목록을 그대로 쓰려면 [서버 준비 절차](../../apps/api/README.md#합성-작업과-함께-격리-스테이션-서버-실행하기)에 따라 `hash_file`을 준비하고 루트에서 `node_modules/.bin/tsc -p apps/api`를 실행한다. 새 `out` 디렉터리를 만든 뒤 다음 한 명령으로 헤더를 생성하고 같은 순서로 각 무늬를 `--marker`에 전달한다. 서버가 등록을 마치지 못하면 시험을 중단한다.
+헤더와 격리 서버에 한 번 읽은 목록을 그대로 쓰려면 [서버 준비 절차](../../apps/api/README.md#합성-작업과-함께-격리-스테이션-서버-실행하기)에 따라 `hash_file`을 준비하고 루트에서 `node_modules/.bin/tsc -p apps/api`를 실행한다. 새 `out` 디렉터리를 만든 뒤 다음 한 명령으로 헤더를 생성하고 같은 순서로 각 무늬를 `--marker`에 전달한다. 서버가 등록을 마치지 못하면 시험을 중단한다. 첫 줄에 접속 정보가 나오면 `tap 1`로 첫 회원의 작업을 요청하고 `jobs`로 인수와 전송 보고를 확인한다.
 
 ```sh
-node --input-type=module -e '
+cat "$hash_file" - | node --input-type=module -e '
   import { generateMarkers } from "./firmware/esp32-s3/marker-list.mjs";
   import { start } from "./apps/api/.build/test/station-server.js";
   const markers = generateMarkers(...process.argv.splice(2));
   for (const bits of markers) process.argv.push("--marker", bits);
   await start();
-' -- station-server "$list" "$out/station_markers.h" < "$hash_file"
+' -- station-server "$list" "$out/station_markers.h"
 ```
 
 ## 시리얼 입력과 부팅 확인

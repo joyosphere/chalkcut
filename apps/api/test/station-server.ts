@@ -10,7 +10,7 @@ import pg from 'pg';
 import { issueNfc } from '../nfc-checkin/issuance.js';
 import { trialStationHttps } from '../nfc-checkin/station-https.js';
 
-function settings() {
+function settings(tokenHash: string | undefined) {
   const { values } = parseArgs({ args: process.argv.slice(2), options: {
     host: { type: 'string', default: '127.0.0.1' }, 'cert-host': { type: 'string' },
     marker: { type: 'string', multiple: true },
@@ -22,8 +22,7 @@ function settings() {
   if ([host, name].some(s => s === '0.0.0.0' || !(isIPv4(s) || dns(s))) ||
       !markers?.length || markers.some(bits => !/^[01]{36}$/.test(bits)) ||
       Object.entries(process.env).some(([k, v]) => /station.*token/i.test(k) || /^[a-f0-9]{64}$/.test(v ?? ''))) throw Error();
-  const tokenHash = readFileSync(0, 'utf8').replace(/\r?\n$/, '');
-  if (!/^[a-f0-9]{64}$/.test(tokenHash)) throw Error();
+  if (!tokenHash || !/^[a-f0-9]{64}$/.test(tokenHash)) throw Error();
   return { host, name, markers, tokenHash };
 }
 
@@ -36,21 +35,40 @@ export async function seed(db: pg.Pool, { tokenHash, markers }: ReturnType<typeo
   const gymId = (await db.query("INSERT INTO gyms (slug) VALUES ('trial') RETURNING id")).rows[0].id;
   await db.query('INSERT INTO station_trial.gyms VALUES ($1, $2)', [entry.gymId, gymId]);
   await db.query('INSERT INTO station_trial.printers VALUES ($1, $2)', [entry.printerId, entry.gymId]);
-  const jobs: string[] = [];
-  for (const bits of markers) {
-    const userId = randomUUIDv7();
-    await db.query('INSERT INTO users (id) VALUES ($1)', [userId]);
-    if (await issueNfc(db, { userId, gymId, tokenHash: randomBytes(32).toString('hex'),
-      markers: [bits], dictionaryVersion: 'trial-6x6', issuedAt: new Date() }) !== 'created') throw Error();
-    const job = await db.query(`INSERT INTO station_trial.queue
-      SELECT j.id, $1, $2 FROM print_jobs j JOIN sticker_issuances i ON j.issuance_id = i.id
-      WHERE i.user_id = $3 RETURNING job_id`, [entry.printerId, jobs.length + 1, userId]);
-    jobs.push(job.rows[0].job_id);
-  }
-  return { jobs, entry };
+  const patterns = await db.query('SELECT DISTINCT marker_rotation_key(bits) FROM unnest($1::text[]) AS bits', [markers]);
+  if (patterns.rowCount !== markers.length) throw Error();
+  const users = markers.map(() => randomUUIDv7());
+  await db.query('INSERT INTO users (id) SELECT unnest($1::uuid[])', [users]);
+  return { users, markers, gymId, entry };
 }
 
-async function serve(options: ReturnType<typeof settings>, prepare: typeof seed) {
+async function command(db: pg.Pool, { users, markers, gymId, entry }: Awaited<ReturnType<typeof seed>>, line: string) {
+  if (line === 'jobs') {
+    const jobs = await db.query(`SELECT q.job_id AS "jobId", array_position($1::uuid[], i.user_id) AS member,
+      c.job_id IS NOT NULL AS claimed, a.job_id IS NOT NULL AS reported
+      FROM station_trial.queue q JOIN print_jobs j ON j.id = q.job_id
+      JOIN sticker_issuances i ON i.id = j.issuance_id
+      LEFT JOIN station_trial.claims c USING (job_id)
+      LEFT JOIN station_trial.attempts a USING (job_id) ORDER BY q.position`, [users]);
+    return { jobs: jobs.rows };
+  }
+  const index = Number(/^tap ([1-9]\d*)$/.exec(line)?.[1]) - 1;
+  const userId = users[index];
+  if (!userId) return { error: 'Invalid command' };
+  const tokenHash = randomBytes(32).toString('hex');
+  const outcome = await issueNfc(db, { userId, gymId, tokenHash, issuedAt: new Date(),
+    markers: [markers[index]], dictionaryVersion: 'trial-6x6' }, async id =>
+    (await db.query('SELECT FROM station_trial.claims WHERE job_id = $1', [id])).rowCount === 1);
+  if (outcome !== 'created' && outcome !== 'reprint') return { outcome };
+  const job = await db.query(`INSERT INTO station_trial.queue
+    SELECT j.id, $1, (SELECT count(*) + 1 FROM station_trial.queue)
+    FROM print_jobs j JOIN sticker_issuances i ON j.issuance_id = i.id
+    JOIN tap_grants g ON g.id = COALESCE(j.reprint_grant_id, i.tap_grant_id)
+    WHERE g.token_hash = $2 RETURNING job_id`, [entry.printerId, tokenHash]);
+  return { outcome, jobId: job.rows[0].job_id };
+}
+
+async function serve(options: ReturnType<typeof settings>, prepare: typeof seed, input: AsyncIterable<string>) {
   const { host, name } = options;
   const { address } = await lookup(host, { family: 4 });
   if (address === '0.0.0.0') throw Error();
@@ -74,16 +92,11 @@ async function serve(options: ReturnType<typeof settings>, prepare: typeof seed)
     const db = new pg.Pool({ host: root, port: 5432, user: 'fixture', database: 'postgres', ssl: false });
     try {
       if ((await db.query('SHOW server_version_num')).rows[0].server_version_num !== '180007') throw Error();
-      const { jobs, entry } = await prepare(db, options);
-      const { rows } = await db.query(`SELECT q.job_id, q.position FROM station_trial.queue q
-        JOIN station_trial.printers p USING (printer_id)
-        JOIN station_trial.gyms g ON g.gym_id = p.gym_id
-        JOIN print_jobs j ON j.id = q.job_id
-        JOIN sticker_issuances i ON i.id = j.issuance_id AND i.gym_id = g.ledger_id
-        WHERE p.printer_id = $1 AND g.gym_id = $2 AND i.ended_at IS NULL ORDER BY q.position`,
-      [entry.printerId, entry.gymId]);
-      if (rows.length !== jobs.length ||
-          rows.some((row, i) => row.job_id !== jobs[i] || row.position !== i + 1)) throw Error();
+      const batch = await prepare(db, options);
+      const { entry, gymId } = batch;
+      const mapping = await db.query(`SELECT FROM station_trial.printers p JOIN station_trial.gyms g USING (gym_id)
+        WHERE p.printer_id = $1 AND g.gym_id = $2 AND g.ledger_id = $3`, [entry.printerId, entry.gymId, gymId]);
+      if (mapping.rowCount !== 1) throw Error();
       const certificate = root + '/cert.pem';
       const key = execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
         '-subj', '/CN=station', '-addext', 'subjectAltName=' + (isIPv4(name) ? 'IP:' : 'DNS:') + name,
@@ -93,12 +106,18 @@ async function serve(options: ReturnType<typeof settings>, prepare: typeof seed)
       server.listen(0, address);
       await once(server, 'listening');
       const { port } = server.address() as AddressInfo;
-      console.log(JSON.stringify({ url: `https://${name}:${port}`, certificate, jobs }));
-      await Promise.race([stop.promise, closed]);
-      await new Promise<void>(resolve => {
-        server.close(() => resolve());
-        server.closeAllConnections();
-      });
+      console.log(JSON.stringify({ url: `https://${name}:${port}`, certificate }));
+      async function commands() {
+        for await (const line of input) console.log(JSON.stringify(await command(db, batch, line)));
+        return stop.promise;
+      }
+      try { await Promise.race([stop.promise, closed, commands()]); }
+      finally {
+        await new Promise<void>(resolve => {
+          server.close(() => resolve());
+          server.closeAllConnections();
+        });
+      }
     } finally { await db.end(); }
   } finally {
     fixture.stdin.end();
@@ -108,15 +127,17 @@ async function serve(options: ReturnType<typeof settings>, prepare: typeof seed)
 }
 
 export async function start(prepare = seed) {
+  const lines = createInterface({ input: process.stdin, terminal: false, crlfDelay: Infinity });
   try {
-    await serve(settings(), prepare).catch(() => {
+    const input = lines[Symbol.asyncIterator]();
+    await serve(settings((await input.next()).value), prepare, input).catch(() => {
       console.error('Station trial failed.');
       process.exitCode = 1;
     });
   } catch {
     console.error('Invalid station trial input. Supply only the hash on stdin.');
     process.exitCode = 1;
-  }
+  } finally { lines.close(); }
 }
 
 if (import.meta.main) await start();

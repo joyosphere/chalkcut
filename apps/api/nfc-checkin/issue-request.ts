@@ -12,8 +12,8 @@ export type NfcTrial = {
   markers: readonly string[];
   dictionaryVersion: string;
   readContact(tokenHash: string, signal: AbortSignal): Promise<TapContact | undefined>;
-  readPrint?: Parameters<typeof issueNfc>[2];
-  readPrinter?: Parameters<typeof issueNfc>[3];
+  readPrint?: Parameters<typeof readPrintStatus>[3];
+  wasClaimed?: Parameters<typeof issueNfc>[2];
 };
 type Context = { db: Pool; now: () => Date; gym: string; origin: URL; owner: ReturnType<typeof checkinSessions>['owner'] };
 const status = { created: 201, reprint: 201, used: 409, duplicate: 409, exhausted: 503, retry: 503 } satisfies
@@ -46,8 +46,7 @@ export function installNfcTrial(server: FastifyInstance, context: Context, trial
     const { rows: [site] } = await db.query('SELECT id FROM gyms WHERE slug = $1', [gym]);
     if (!site || activate({ ...report, kind: 'contact' }) !== 'activated') return 409;
     const result = await issueNfc(db, { tokenHash, userId: member.userId, gymId: site.id,
-      touchedAt: report.touchedAt, issuedAt: now(), markers: trial.markers, dictionaryVersion: trial.dictionaryVersion },
-    trial.readPrint, trial.readPrinter);
+      issuedAt: now(), markers: trial.markers, dictionaryVersion: trial.dictionaryVersion }, trial.wasClaimed);
     return status[result];
   }
 
