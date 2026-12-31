@@ -701,12 +701,20 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     })
   }
 
-  for (const fault of ['HTTP 403', 'empty video', 'non-video', 'unsupported files']) {
+  for (const fault of ['HTTP 403', 'empty video', 'non-video', 'unsupported files', 'unsupported files after an early press']) {
     test(`${engine}: ${fault} leaves the batch selected without a share action`, async t => {
-      const { page, device, button } = await withDeviceShare(t)
+      const { page, device, button, hold, prepared } = await withDeviceShare(t)
+      const release = fault === 'unsupported files after an early press' ? await hold() : undefined
+      const unsupported = fault === 'unsupported files' || !!release
+      const checks = await page.evaluateHandle(() => [] as boolean[][])
       const other = /clip-test-pattern\.mp4\?clip=other$/
-      if (fault === 'unsupported files') {
-        await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => false }))
+      if (unsupported) {
+        await checks.evaluate(calls => Object.defineProperty(navigator, 'canShare', {
+          configurable: true, value: ({ files = [] }: ShareData) => {
+            calls.push(files.map(f => f instanceof File && f.type === 'video/mp4' && f.size > 0))
+            return false
+          },
+        }))
       } else {
         await page.route(other, route => route.fulfill({
           status: fault === 'HTTP 403' ? 403 : 200,
@@ -716,12 +724,21 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       }
       await button('Select').click()
       await button('Select all').click()
-      if (fault === 'HTTP 403') await page.locator('footer button[aria-busy=false]').waitFor({ timeout: 5000 })
+      if (fault === 'HTTP 403' || fault === 'unsupported files') assert.ok(await prepared())
       await button('Download').click()
+      if (release) {
+        await button('Preparing videos…').waitFor()
+        await release.evaluate(open => open())
+        await button('Open share menu').waitFor()
+        assert.deepEqual(await checks.jsonValue(), [], 'preparing files must wait for a second press')
+        assert.deepEqual(await device.evaluate(d => d.shares), [])
+        await button('Open share menu').click()
+      }
       assert.deepEqual(await device.evaluate(d => d.shares), [], 'a failed batch must never share its remaining files')
       const dialog = page.getByRole('dialog', { name: 'Couldn’t save clips' })
       await dialog.or(button('Open share menu')).waitFor()
       assert.ok(await dialog.isVisible(), 'an invalid or unshareable batch offers recovery, not a share action')
+      if (unsupported) assert.deepEqual(await checks.jsonValue(), [[true, true, true]], 'canShare checks all three prepared videos once')
       assert.deepEqual(await device.evaluate(d => d.shares), [])
       await button('Back to selection').click()
       assert.ok(await page.getByText('03 selected').isVisible())
