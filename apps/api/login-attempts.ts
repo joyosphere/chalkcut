@@ -1,7 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
+import type { destinations } from './login-destination.js';
 
-type Attempt = { state: string; nonce: string; verifier: string; destination: 'checkin' | 'clips' };
+type Attempt = { state: string; nonce: string; verifier: string; destination: keyof typeof destinations };
 const digest = (handle: string) => createHash('sha256').update(handle).digest('hex');
 
 async function available(client: PoolClient, at: number) {

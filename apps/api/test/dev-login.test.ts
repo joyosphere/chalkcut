@@ -110,9 +110,20 @@ test('a dev sign-in started from the library keeps that destination through the 
   assert.equal(await claim(await session('a', 'next=clips&', '/clips')), 201);
 });
 
+test('a dev sign-in from home keeps home through the picker and issues a session without printing', async () => {
+  const start = await fetch(`${base}${auth}/google?next=home`, { redirect: 'manual' });
+  assert.equal(start.headers.get('location'), `${auth}/dev?next=home`);
+  const picker = await fetch(`${base}${auth}/dev?next=home`);
+  assert.match(await picker.text(), /href="\?next=home&amp;member=a"[\s\S]*href="\?next=home&amp;member=b"/);
+  assert.deepEqual(await members(), []);
+  const cookie = await session('a', 'next=home&', '/');
+  assert.equal((await fetch(base + '/api/session', { headers: { cookie } })).status, 204);
+  assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
+});
+
 test('a dev sign-in naming any other destination is refused without a session', async () => {
   const queries = ['https://evil.example', '//evil.example', '/admin', 'sticker', ''].map(next => `next=${encodeURIComponent(next)}`);
-  for (const query of [...queries, 'next=clips&next=clips']) {
+  for (const query of [...queries, 'next=clips&next=clips', 'next=home&next=home', 'next=poster', 'next=onsite']) {
     for (const url of [`${auth}/google?${query}`, `${auth}/dev?${query}&member=a`]) {
       const res = await fetch(base + url, { redirect: 'manual' });
       assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie()], [400, null, []], url);

@@ -53,8 +53,8 @@ beforeEach(() => {
 });
 after(async () => { await api.close(); await provider.close(); await db.end(); });
 
-async function start(at = base) {
-  const res = await fetch(at + route + '?returnTo=https://elsewhere.invalid', { redirect: 'manual' });
+async function start(at = base, from = '') {
+  const res = await fetch(at + route + '?returnTo=https://elsewhere.invalid' + from, { redirect: 'manual' });
   assert.equal(res.status, 302);
   const cookie = res.headers.get('set-cookie')!;
   for (const attr of ['__Host-', 'HttpOnly', 'Secure', 'SameSite=Lax', 'Path=/']) assert.ok(cookie.includes(attr), attr);
@@ -101,8 +101,8 @@ test('only a matching unexpired transaction can cancel and retry in the same gym
   assert.deepEqual(identities, []);
 });
 
-async function authorize(at = base) {
-  const { params, cookie } = await start(at);
+async function authorize(at = base, from = '') {
+  const { params, cookie } = await start(at, from);
   const response = await fetch(params, { redirect: 'manual' });
   const back = new URL(response.headers.get('location')!);
   back.searchParams.set('subject', 'untrusted');
@@ -299,6 +299,17 @@ test('a failure while delivering the identity is a server error that keeps its d
   try {
     await assertFailure(await authorize(url), 500, 'error', 'identity_delivery');
     assert.ok(deliveredEmails.length === 1 && deliveredEmails[0] === sensitive);
+  } finally { await app.close(); }
+});
+
+test('a home identity delivery failure allows retry without exposing details', async () => {
+  const { app, url } = await serve({ verified: async () => { throw new Error(sensitive); } });
+  try {
+    const res = await authorize(url, '&next=home');
+    assert.equal(res.status, 302);
+    assert.equal(res.headers.get('location'), '/?error=login_failed');
+    assert.deepEqual(diagnostics, [{ outcome: 'error', reason: 'identity_delivery' }]);
+    assert.ok(!inspect([logs, await res.text(), [...res.headers]]).includes(sensitive));
   } finally { await app.close(); }
 });
 
