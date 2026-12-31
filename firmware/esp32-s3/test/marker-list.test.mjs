@@ -5,14 +5,14 @@ import { existsSync, mkdtempDisposableSync, readFileSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { generateMarkers } from '../marker-list.mjs';
 
 const firmware = resolve(import.meta.dirname, '..');
-const first = '001'.repeat(12), last = '0110'.repeat(9), other = '011'.repeat(12);
+const first = '0110'.repeat(9), last = '001'.repeat(12), other = '011'.repeat(12);
 
 function generate(t, content, paths = ['list', 'markers.h']) {
-  const dir = mkdtempDisposableSync(join(tmpdir(), 'markers-'));
-  t.after(() => dir.remove());
-  const cwd = dir.path;
+  const { path: cwd, remove } = mkdtempDisposableSync(join(tmpdir(), 'markers-'));
+  t.after(remove);
   if (content !== undefined) writeFileSync(join(cwd, 'list'), content);
   const result = spawnSync(process.execPath, [join(firmware, 'marker-list.mjs'), ...paths], { cwd, encoding: 'utf8' });
   return { ...result, cwd, header: join(cwd, 'markers.h') };
@@ -24,6 +24,7 @@ for (const [name, content, reason, paths] of [
   ['missing file', undefined, /read/],
   ['unreadable input', undefined, /read/, ['.', 'markers.h']],
   ['unwritable output', first, /write/, ['list', '.']],
+  ['existing output', first, /write/, ['list', 'list']],
   ['empty list', '', /line 1.*empty/],
   ['35 characters', first + '\n' + last.slice(1), /line 2.*36/],
   ['37 characters', first + '0', /line 1.*36/],
@@ -40,6 +41,7 @@ for (const [name, content, reason, paths] of [
     assert.match(result.stderr, /^Usage: node marker-list\.mjs <list> <header>[^\n]+\n$/);
     assert.match(result.stderr, reason);
     assert.equal(existsSync(result.header), false);
+    if (content !== undefined) assert.equal(readFileSync(join(result.cwd, 'list'), 'utf8'), content);
   });
 }
 
@@ -49,6 +51,7 @@ for (const ending of ['', '\n', '\r\n']) {
     assert.equal(result.status, 0, result.stderr);
     const rows = readFileSync(result.header, 'utf8').matchAll(/"trial-6x6", "([01]+)"/g);
     assert.deepEqual(Array.from(rows, row => row[1]), [first, last]);
+    assert.deepEqual(generateMarkers(join(result.cwd, 'list'), join(result.cwd, 'direct.h')), [first, last]);
   });
 }
 
@@ -56,7 +59,6 @@ const host = `
 #include <stdio.h>
 #include <string.h>
 #include "markers.h"
-
 int main(int argc, char **argv) {
     StationJob job;
     StationClaim claim = {0};

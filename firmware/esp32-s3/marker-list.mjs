@@ -21,7 +21,7 @@ static const StationMarker station_markers[] = {
 ${rows.join('\n')}
 };
 static const size_t station_marker_count = sizeof station_markers / sizeof station_markers[0];
-`);
+`, { flag: 'wx' });
   } catch {
     throw new Error('cannot write header');
   }
