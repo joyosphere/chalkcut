@@ -1,32 +1,52 @@
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { before, test } from 'node:test'
 import axe from 'axe-core'
 import { chromium, webkit } from 'playwright'
-import { createServer } from 'vite'
+import { startCheckinServer } from '../apps/checkin/test/support/checkin-vite.ts'
 import { readEntranceQr } from '../apps/checkin/test/support/entrance-qr.ts'
 
 const checkin = '/gyms/theclimb-seongsu/checkin'
-let server, origin, auth
-before(async () => {
-  server = await createServer({
-    root: fileURLToPath(new URL('../apps/web', import.meta.url)),
-    server: { host: '127.0.0.1', port: 0 },
-    plugins: [{ name: 'oidc-test-boundary', configureServer(vite) {
-      vite.middlewares.use((req, res, next) => {
-        const pathname = req.url?.split('?')[0]
-        if (pathname === '/api/session') return res.writeHead(401, { 'X-Sign-In': 'enabled' }).end()
-        if (auth && /^\/api\/gyms\/[^/]+\/auth\/google$/.test(pathname)) auth(pathname, res)
-        else next()
-      })
-    } }],
+let origin, auth
+const entryPlugins = [{ name: 'oidc-test-boundary', configureServer(vite) {
+  vite.middlewares.use((req, res, next) => {
+    const pathname = req.url?.split('?')[0]
+    if (pathname === '/api/session') return res.writeHead(401, { 'X-Sign-In': 'enabled' }).end()
+    if (auth && /^\/api\/gyms\/[^/]+\/auth\/google$/.test(pathname)) auth(pathname, res)
+    else next()
   })
-  await server.listen()
-  origin = server.resolvedUrls.local[0].replace(/\/$/, '')
+} }]
+before(async t => {
+  origin = (await startCheckinServer(t, { plugins: entryPlugins })).origin
 })
-after(() => server?.close())
 
 for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
+  test(`${engine}: first navigation keeps Preact available while another server optimizes`, async t => {
+    const sticker = await startCheckinServer(t, { preTransformRequests: false })
+    const browser = await browserType.launch()
+    t.after(() => browser.close())
+    const page = await browser.newPage()
+    await page.addInitScript(() => { MediaDevices.prototype.getUserMedia = async () => { throw new DOMException('Denied', 'NotAllowedError') } })
+    const preact = /\/preact\.js\?/
+    let entry, warmup
+    await page.route(preact, async route => {
+      try {
+        // Populate the disk cache, leaving the browser's original URL untransformed.
+        warmup = await route.fetch({ url: `${route.request().url()}&warmup` })
+        entry = await startCheckinServer(t, { plugins: entryPlugins })
+      } finally {
+        await route.continue()
+      }
+    }, { times: 1 })
+    const [response] = await Promise.all([
+      page.waitForResponse(preact),
+      page.goto(`${sticker.origin}${checkin}/sticker`),
+    ])
+    assert.equal(warmup.status(), 200)
+    assert.equal(response.status(), 200, `preact.js: ${response.status()} ${response.statusText()}`)
+    assert.notEqual(entry.cacheDir, sticker.cacheDir)
+    await page.getByRole('heading', { name: 'Camera access is off' }).waitFor()
+  })
+
   for (const [path, width, height, order] of [
     ['/', 800, 1280, ['photo-0', 'photo-1', 'photo-2', 'photo-3']],
     [checkin, 390, 844, ['rear/action-3', 'gestures/shot-2', 'rear/action-0', 'gestures/shot-3',

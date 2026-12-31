@@ -1,21 +1,19 @@
 import '../apps/checkin/test/scan-notice.test.ts'
 import assert from 'node:assert/strict'
-import { after, before, test } from 'node:test'
+import { before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { mkdir, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import axe from 'axe-core'
 import { chromium, webkit } from 'playwright'
-import { createServer } from 'vite'
+import { startCheckinServer } from '../apps/checkin/test/support/checkin-vite.ts'
 
 const login = '/gyms/theclimb-seongsu/checkin'
 const qr = fileURLToPath(new URL('./fixtures/sticker-a1.png', import.meta.url))
-let server, origin
-before(async () => {
-  server = await createServer({ root: fileURLToPath(new URL('../apps/web', import.meta.url)), server: { host: '127.0.0.1', port: 0 } })
-  await server.listen(); origin = server.resolvedUrls.local[0].replace(/\/$/, '')
+let origin
+before(async t => {
+  origin = (await startCheckinServer(t)).origin
 })
-after(() => server?.close())
 
 for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
   async function setup(t, width = 390, height = 844) {
