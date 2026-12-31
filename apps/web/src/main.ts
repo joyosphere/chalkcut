@@ -14,8 +14,11 @@ if (home || clips || location.pathname === checkinPath) {
   let away = false
   let signingOut: boolean | undefined
   function pendingLogout() {
-    if (signingOut !== undefined) return signingOut
-    try { return document.cookie.split('; ').includes('chalkcut-home-sign-out=1') } catch { return true }
+    try {
+      const marker = document.cookie.split('; ').includes('chalkcut-home-sign-out=1')
+      if (marker === signingOut) signingOut = undefined
+      return signingOut ?? marker
+    } catch { return true }
   }
   let current: symbol | undefined
   function leave() {
@@ -46,6 +49,8 @@ if (home || clips || location.pathname === checkinPath) {
       leave()
       signingOut = Boolean(typeof data === 'string' ? data : data?.to || data?.fallback)
       enter()
+      // A completion only overrides a late cookie now, never a new sign-out on the next focus.
+      if (signingOut === false) signingOut = undefined
     }
     addEventListener('blur', leave)
     addEventListener('focus', enter)

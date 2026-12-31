@@ -1474,7 +1474,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     return { hold: () => view.evaluate(v => v.hold()), arrive: () => view.evaluate(v => v.arrive()) }
   }
 
-  for (const mode of ['new tab', 'reload', 'restore', 'late cookie']) {
+  for (const mode of ['new tab', 'reload', 'restore', 'late cookie', 'second sign-out']) {
     test(`${engine}: home masks a real pending sign-out on ${mode}`, async t => {
       const page = await pageFor(t)
       let release!: () => void
@@ -1499,13 +1499,23 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       await tab.goto(new URL('/', page.url()).href)
       if (mode !== 'new tab') {
         await tab.locator('strong').waitFor()
+        if (mode === 'second sign-out') {
+          await page.route('**/api/session/logout', route => { signedIn = false; return route.fulfill({ status: 204 }) }, { times: 1 })
+          await start()
+          await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+          signedIn = true
+          await tab.evaluate(() => { dispatchEvent(new Event('blur')); dispatchEvent(new Event('focus')) })
+          await tab.locator('strong').waitFor()
+          await tab.evaluate(() => dispatchEvent(new Event('blur')))
+        }
         reads = 0
         if (mode === 'restore') {
           await tab.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
-          await page.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {} })
         }
+        if (mode === 'restore' || mode === 'second sign-out') await page.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {} })
         if (mode === 'late cookie') await (await lateCookies(tab)).hold()
         await start()
+        if (mode === 'second sign-out') await tab.evaluate(() => dispatchEvent(new Event('focus')))
         if (mode === 'reload') await tab.reload()
         if (mode === 'late cookie') await tab.locator('strong').waitFor({ state: 'hidden', timeout: 3000 })
         if (mode === 'restore') await tab.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
@@ -1514,7 +1524,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       await tab.getByRole('status').waitFor({ state: 'hidden' })
       assert.deepEqual([reads, await tab.locator('strong, img[src*="/api/"]').count()], [0, 0])
       release()
-      if (mode === 'restore') {
+      if (mode === 'restore' || mode === 'second sign-out') {
         await page.getByText('Signing out…').waitFor({ state: 'hidden' })
         await tab.reload()
       }
