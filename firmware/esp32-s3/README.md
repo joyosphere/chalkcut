@@ -149,15 +149,20 @@ cc -std=c11 -Wall -Wextra -Werror test/video.c -o "$out/video"
 
 ## 장비 담당 에이전트의 진입과 중단 절차
 
-아래 앱 범위와 인쇄 절차는 E2P용이다. E2L은 1~4의 보존·복구 조건을 따르되 [별도 앱 범위](T17.md#e2l-영상-동기화)를 재확인하고 5의 로그 관찰과 위 촬영 절차의 별도 승인된 부팅만 진행한다.
+1~5는 스테이션 앱의 기록 절차다. E2P는 앱 범위 `0x110000–0x14bfff`를 확인하고 6~7의 인쇄 절차를 따른다. E2L은 1~4의 보존·복구 조건을 따르되 [별도 앱 범위](T17.md#e2l-영상-동기화)를 재확인하고 5의 로그 관찰과 위 촬영 절차의 별도 승인된 부팅만 진행한다.
 
 [ESP32-S3-DevKitC-1 v1.1](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html) N8R8에서 Mac은 CP2102N UART로 보드 전원·관리·로그만 맡는다. 네이티브 USB OTG는 ZD421 호스트로 쓴다. USB 포트가 주변기기에 5V를 공급한다고 가정하지 않는다. [실물 기록](T17.md)의 배선은 시험용이다.
 
-1. 위 검사를 마치고 [장비 담당자 한 명만](../../docs/nfc-checkin-plan.md#2단계-실물-시험-순서와-중단-조건) 대상 보드·프린터 설정·원본과 복원 방법을 확인한다. 승인된 이미지의 SHA-256과 실제 `flasher_args.json`을 대조한다. 두 빌드 모두 부트로더·파티션 표·앱 세 영역과 `hard_reset`을 지정하므로 일괄 `idf.py flash`를 금지한다.
-2. 프린터를 분리하고 UART 포트 독점을 확인한다. 케이블을 바꾸면 전원이 다시 들어와 앱이 실행될 수 있으므로 분리를 유지한다. [esptool 4.14.0](https://docs.espressif.com/projects/esptool/en/release-v4/esp32/esptool/advanced-options.html)에서 새로 접속할 때는 115200bps와 `--before default_reset`으로 [자동 진입](https://docs.espressif.com/projects/esptool/en/latest/esp32s3/advanced-topics/boot-mode-selection.html)한다. DTR과 RTS가 각각 GPIO0과 EN을 제어한다. `--before no_reset`은 이미 동기화한 연결을 유지할 때만 쓴다. 실패하면 멈추고 포트·점유·전원·부트 로그를 확인한 뒤 수동 진입을 검토한다.
-3. 직전 8MiB 전체 사본 두 개의 일치, 현재 앱과 부트로더·파티션 표, E1부터 누적된 시도 기록을 확인한다. 승인된 앱만 `0x110000–0x14bfff`에 기록한다. `--after no_reset_stub`으로 연결을 유지한 채 부팅 전에 전체를 다시 읽어 앱 섹터만 교체한 예상값과 바이트 단위로 대조한다. 포트를 닫은 뒤에는 앱이 정지해 있다고 가정하지 않는다.
-4. [이 장비의 속도 시험](T17.md#72mm-앱-기록과-재확인)에서 8MiB 전체 읽기를 두 번 검증한 속도는 12월 27일 연결에서 1200000baud, 직전 연결에서 460800baud다. 전체 읽기는 4KiB 단위를 우선한다. 장기 안정성은 미확인이고 연결을 바꾸면 다시 검증한다. 동기화·콘솔·앱 기록은 115200baud를 유지한다. 고속 쓰기는 검증하지 않았다. 불일치나 연결 유실 시 중단하고 프린터를 분리한 채 부팅 여부와 NVS를 재확인한다. 복구 승인 후 직전 사본의 해당 앱 섹터만 복원하고 다시 대조한다. 원래 앱·데이터와 시험 NVS(`0x210000–0x215fff`)를 덮어쓰거나 시도 기록을 지우지 않는다.
-5. [IDF Monitor](https://github.com/espressif/esp-idf/blob/v5.5.7/docs/en/api-guides/tools/idf-monitor.rst)는 기본 연결 시 리셋한다. 포트를 열기만 해도 부팅 로그가 관측됐다. 기존 연결을 유지하고 비어 있을 때만 `idf.py monitor --no-reset`으로 관찰한다. 앱 실행 중 작업 ID와 `ZD421 ready`를 대조한다. 이후 BOOT(GPIO0)를 놓았다 누르면 한 건을 요청하므로 자동으로 누르지 않는다.
+1. [장비 담당자 한 명만](../../docs/nfc-checkin-plan.md#7단계-실물-시험과-중단-조건) 대상 보드와 UART 포트 독점, 프린터 원래 설정과 복원 방법을 확인한다. 보드별 첫 쓰기 전에 8MiB 전체 사본 하나를 보관한다. 복구할 수 없으면 쓰지 않는다.
+2. 승인된 앱의 SHA-256과 `flasher_args.json`의 배치를 대조한다. 부트로더·파티션 표·앱을 함께 쓰는 `idf.py flash`는 금지한다. 원래 앱과 데이터, 시험 NVS(`0x210000–0x215fff`)와 시도 기록을 보존한다.
+3. 프린터 USB는 계속 연결해 둔다. `port`에 확인한 UART 포트를 지정하고 `<app>.bin`을 승인된 파일로 바꿔 앱만 기록한다. [esptool 4.14.0](https://docs.espressif.com/projects/esptool/en/release-v4/esp32s3/esptool/basic-commands.html#compression)은 기본으로 압축한다.
+
+   ```sh
+   esptool.py --chip esp32s3 -p "$port" -b 460800 --before default_reset --after hard_reset write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x110000 "<app>.bin"
+   ```
+
+4. [칩이 계산한 MD5 해시 대조](https://github.com/espressif/esptool/blob/v4.14.0/esptool/cmds.py)에서 `Hash of data verified`를 확인한다. [실측](T17.md#스테이션-격리-시험-앱)은 18~19초였다. 해시 불일치나 연결 실패 시 중단한다. 부팅과 NVS를 확인하고 별도 승인 후 사본의 앱 섹터만 복원해 대조한다.
+5. 스테이션 앱은 기록 후 자동으로 재부팅한다. 포트를 열어도 리셋될 수 있어 기존 연결을 유지한다. 빈 포트에서만 스테이션 앱은 [설정 순서](#설정과-시작-순서)를 따르고 E2P와 E2L은 `idf.py monitor --no-reset`(콘솔 115200bps)으로 로그를 본다. E2P는 작업 ID와 `ZD421 ready`를 확인한다. BOOT를 놓았다 누르면 한 건을 요청하므로 자동으로 누르지 않는다.
 6. 승인된 요청은 `chalkcut_e2p`에 시도를 먼저 저장한다. 전송 전후 여유 힙과 부팅 이후 최소 여유 힙을 기록한다. [`~HS` 응답](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hs.html)은 한 번의 IN에 세 줄의 경계가 모두 있으면 `framed=1`이다. 본문은 남기지 않는다.
 7. 분리, 3초 USB 대기 초과, 기록 공백, 수량·내용 불일치가 있으면 중단한다. 재전송하지 않고 실물과 기록을 대조한다. 다음 후보는 별도 확인 후에만 진행한다. USB 결과나 응답으로 출력 완료나 작업 만료를 판정하지 않는다.
 
@@ -654,7 +659,7 @@ xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station
 
 ## 스테이션 격리 시험 앱
 
-[스테이션 앱](main/station_trial.c)은 시리얼 설정, Wi-Fi, HTTPS와 USB를 연결한다. 기존 시험과 함께 선택할 수 없다. [실물 검증](T17.md#스테이션-격리-시험-앱)은 미실행이다.
+[스테이션 앱](main/station_trial.c)은 시리얼 설정, Wi-Fi, HTTPS와 USB를 연결한다. 기존 시험과 함께 선택할 수 없다. [7단계 실물 시험](T17.md#스테이션-격리-시험-앱)에서 연속 출력과 장애 복구를 확인했다.
 
 ### 빌드와 입력 검사
 
