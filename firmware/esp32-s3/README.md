@@ -581,7 +581,7 @@ PY
 
 ### 결과 불명 뒤의 재개 조건
 
-미전송이나 결과 불명으로 끝나면 필요한 시도 보고와 로그를 마친 뒤 [UART 송신](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html)을 최대 1초 기다리고 [보드를 재시작](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/misc_system_api.html#software-reset)한다. USB 분리도 같은 방식으로 처리한다. 이번 부팅에 정지한 엔드포인트와 응답 출처 기록을 초기화하고 다음 작업 전에 프린터 상태를 다시 확인하기 위해서다. 인수한 작업을 스테이션이 다시 보내지 않는다. 회원이 다시 태그하면 서버에서 같은 무늬의 새 작업을 받을 수 있다.
+미전송이나 결과 불명으로 끝나면 필요한 시도 보고와 로그를 마친 뒤 [UART 송신](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html)을 최대 1초 기다리고 [보드를 재시작](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/misc_system_api.html#software-reset)한다. USB 분리도 같은 방식으로 처리한다. 이번 부팅에 정지한 엔드포인트와 응답 출처 기록을 초기화하고 다음 작업 전에 프린터 상태를 다시 확인하기 위해서다.
 
 [USB 시험](test/station_usb.c)은 파서가 빈 상태에서 앞선 조회에 답이 없는 경우, 조회 전에 제출한 수신이 조회 완료 뒤에 도착하는 경우와 두 시각이 같은 경우를 나눠 출처가 0인지 확인한다. 전송 중에 연결을 끊거나 전체 길이의 실패 통지를 보내도 OUT 엔드포인트를 정지하고 비우는지 검사한다.
 
