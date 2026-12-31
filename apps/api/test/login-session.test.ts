@@ -10,7 +10,7 @@ import { customFetch } from 'openid-client';
 import pg from 'pg';
 import { buildApi, buildRegistrationApi } from '../checkin.js';
 import { issueStickerLabel } from '../issue-sticker-label.js';
-import type { TrialPrinter } from '../nfc-checkin/types.js';
+import type { TrialPrinter, TrialReporter } from '../nfc-checkin/types.js';
 import { mediaStore, memberClips } from './fixtures/member-clips.js';
 import { localIssuer } from './local-issuer.js';
 import { loopback } from './support/station-https.js';
@@ -1303,9 +1303,12 @@ async function stationTrial(t: TestContext, windowMs: 15000 | 30000 = 15000,
     ({ tokenHash: digest(raw), station, gym: options.gym, touchedAt: ++now, evidence });
   const reports = new Map<string, ReturnType<typeof contact>>();
   const successes = new Map<string, number>();
+  const verifiedEmails = new Map<string, string>();
+  let report!: TrialReporter;
   const claimed = new Set<string>();
   const nfcTrial = {
     station, printer, windowMs, markers: ['0001'], dictionaryVersion: 'v1',
+    simulation: printer && { verifiedEmails, connect(send: TrialReporter) { report = send; } },
     async readContact(key: string) { return reports.get(key); },
     wasClaimed: printer ? undefined : (jobId: string) => claimed.has(jobId),
     readPrint(jobId: string) {
@@ -1328,7 +1331,7 @@ async function stationTrial(t: TestContext, windowMs: 15000 | 30000 = 15000,
     const res = await fetch(url, { method: 'POST', headers, body });
     return [res.status, res.headers.get('cache-control'), await res.text()];
   }
-  return { post, touch, reports, contact, url, successes, claimed, nfcTrial };
+  return { post, touch, reports, contact, url, successes, claimed, nfcTrial, verifiedEmails, report };
 }
 const empty = (status: number) => [status, 'no-store', ''];
 
@@ -1341,6 +1344,154 @@ async function queuedTrial(t: TestContext, pool = db) {
   const { send } = await loopback(t, pool, () => [{ ...printer, tokenHash: digest(secret) }], secret);
   return { ...await stationTrial(t, 15000, printer, pool), receive: () => send('/trial/claim') };
 }
+
+const guidance = '/api/nfc/print-guidance?jobId=';
+async function guidanceTrial(t: TestContext) {
+  const trial = await queuedTrial(t), cookie = await member();
+  trial.verifiedEmails.set(await memberA(), 'member@example.invalid');
+  async function issueJob(session = cookie, expected = 201) {
+    const headers = { cookie: session, origin: options.login.origin.origin, 'x-checkin-action': 'issue' };
+    const res = await fetch(trial.url, { method: 'POST', headers, body: trial.touch() });
+    assert.deepEqual([res.status, res.headers.get('cache-control'), await res.text()], empty(expected));
+    return res.headers.get('location');
+  }
+  async function get(location: string, session = cookie) {
+    const res = await fetch(new URL(location, trial.url), { headers: { cookie: session } });
+    assert.equal(res.headers.has('set-cookie'), false);
+    return [res.status, res.headers.get('cache-control'), await res.text()];
+  }
+  return { ...trial, issueJob, cookie, get };
+}
+
+test('Trial guidance: only a committed job returns its own relative location', async t => {
+  const { issueJob, receive, cookie } = await guidanceTrial(t);
+  for (const expected of [1, 2]) {
+    const location = await issueJob();
+    assert.equal(await issueJob(cookie, 409), null);
+    assert.equal(location, guidance + JSON.parse((await receive()).text).jobId);
+    await ledger(expected * 2, 1, expected);
+  }
+});
+
+test('Trial guidance: only the current owner can poll without renewal or disclosure', async t => {
+  const { issueJob, get, receive } = await guidanceTrial(t), path = required(await issueJob());
+  assert.equal((await fetch(base + path)).status, 404);
+  assert.deepEqual(await get(path), visible('pending'));
+  await receive();
+  now += 20000;
+  assert.deepEqual(await get(path), visible('pending'));
+  assert.equal(await lastUse(), issuedAt);
+  assert.deepEqual(await get(path, ''), empty(401));
+  assert.deepEqual(await get(path + '&userId=other'), empty(400));
+  provider.setSubject('member-b');
+  assert.deepEqual(await get(path, await member()), empty(404));
+  now += day;
+  assert.deepEqual(await get(path), empty(404));
+  await ledger(1, 1, 1);
+});
+
+test('Trial guidance: only the assigned claim accepts unsent and keeps the first decision', async t => {
+  const { issueJob, receive, get, report, nfcTrial } = await guidanceTrial(t);
+  const path = required(await issueJob()), job = path.slice(guidance.length);
+  await report(job, 'unsent');
+  await receive();
+  assert.deepEqual(await get(path), visible('pending'));
+  await db.query('UPDATE station_trial.claims SET station_id = uuidv7()');
+  await report(job, 'unsent');
+  assert.deepEqual(await get(path), visible('pending'));
+  await db.query('UPDATE station_trial.claims SET station_id = $1', [nfcTrial.station]);
+  await report(job, 'unsent');
+  await report(job, 'start');
+  await report(job, 'unknown');
+  assert.deepEqual(await get(path), visible('unsent'));
+  assert.equal((await receive()).status, 204);
+  await ledger(1, 1, 1);
+});
+
+const clean = (hvJobId: string) => ({ hvJobId, hvAt: now - 2, queriedAt: now - 1, errors: false, remaining: 0 });
+
+test('Trial guidance: a reported unknown cannot become printed or release another job', async t => {
+  const { issueJob, receive, get, report } = await guidanceTrial(t), path = required(await issueJob());
+  const job = JSON.parse((await receive()).text).jobId;
+  await report(job, 'start');
+  await report(job, 'unsent');
+  await report(job, 'unknown');
+  const next = required(await issueJob());
+  now += 3;
+  await report(job, clean(job));
+  assert.deepEqual(await get(path), visible('unknown'));
+  assert.deepEqual(await get(next), visible('pending'));
+  await ledger(2, 1, 2);
+});
+
+test('Trial guidance: only matching HV then a fresh clean HS before ten seconds can complete', async t => {
+  const { issueJob, receive, get, report, nfcTrial } = await guidanceTrial(t), path = required(await issueJob());
+  const job = JSON.parse((await receive()).text).jobId;
+  provider.setSubject('member-b');
+  const peer = await member();
+  nfcTrial.markers.push('1110');
+  const other = required(await issueJob(peer)), otherJob = JSON.parse((await receive()).text).jobId;
+  await report(job, clean(job));
+  assert.deepEqual(await get(path), visible('pending'));
+  const start = now;
+  await report(job, 'start');
+  await report(otherJob, 'start');
+  now += 9999;
+  for (const invalid of [{ hvJobId: otherJob }, { hvAt: start }, { queriedAt: now - 2 }, { queriedAt: now + 1 },
+    { errors: true }, { remaining: 1 }]) {
+    await report(job, { ...clean(job), ...invalid });
+    assert.deepEqual(await get(path), visible('pending'));
+  }
+  await report(job, clean(job));
+  await report(job, 'unknown');
+  assert.deepEqual(await get(statusPath + '?jobId=' + job), visible('printed'));
+  assert.deepEqual(await get(path, peer), empty(404));
+  assert.deepEqual(await get(other, peer), visible('pending'));
+  await ledger(2, 2, 2);
+});
+
+test('Trial guidance: timeout at ten seconds is final even without polling or after a duplicate start', async t => {
+  const { issueJob, receive, get, report } = await guidanceTrial(t);
+  for (const poll of [false, true]) {
+    const path = required(await issueJob()), job = JSON.parse((await receive()).text).jobId;
+    await report(job, 'start');
+    now += 9999;
+    await report(job, 'start');
+    assert.deepEqual(await get(path), visible('pending'));
+    now++;
+    if (poll) assert.deepEqual(await get(path), visible('unknown'));
+    await report(job, clean(job));
+    assert.deepEqual(await get(path), visible('unknown'));
+  }
+  await ledger(2, 1, 2);
+  assert.equal((await receive()).status, 204);
+});
+
+test('Trial guidance: completed jobs show only the owner’s synthetic email captured at issue', async t => {
+  const { issueJob, receive, get, report, verifiedEmails } = await guidanceTrial(t);
+  for (const email of ['member@example.invalid', 'other@example.invalid']) {
+    verifiedEmails.set(await memberA(), email);
+    const path = required(await issueJob()), job = JSON.parse((await receive()).text).jobId;
+    verifiedEmails.clear();
+    await report(job, 'start');
+    now += 3;
+    await report(job, clean(job));
+    const expected = [200, 'no-store', JSON.stringify({ status: 'printed', email })];
+    assert.ok(isDeepStrictEqual(await get(path), expected));
+    assert.deepEqual(await get(statusPath + '?jobId=' + job), visible('printed'));
+  }
+  assert.deepEqual(diagnostics, []);
+});
+
+test('Trial guidance: completion without a synthetic verified address fails closed', async t => {
+  const { issueJob, receive, get, report, verifiedEmails } = await guidanceTrial(t);
+  verifiedEmails.set(await memberA(), 'wrong@example.test');
+  const path = required(await issueJob()), job = JSON.parse((await receive()).text).jobId;
+  await report(job, 'start');
+  now += 3;
+  await report(job, clean(job));
+  assert.deepEqual(await get(path), empty(500));
+});
 
 test('Trial queue: one verified tap delivers one job to the registered printer', async t => {
   const { post, touch, receive, url } = await queuedTrial(t), cookie = await member(), raw = touch();

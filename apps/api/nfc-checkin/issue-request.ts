@@ -2,14 +2,16 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { checkinSessions } from '../checkin-session.js';
-import { issueNfc } from './issuance.js';
+import { issueNfcJob, type issueNfc } from './issuance.js';
 import { readPrintStatus } from './print-status.js';
+import { printSimulation } from './print-simulation.js';
 import { tapActivationTrial, type TapContact } from './tap-activation.js';
-import type { TrialPrinter } from './types.js';
+import type { TrialPrinter, TrialReporter } from './types.js';
 
 export type NfcTrial = {
   station: string;
   printer?: TrialPrinter;
+  simulation?: { verifiedEmails: ReadonlyMap<string, string>; connect(report: TrialReporter): void };
   windowMs: 15000 | 30000;
   markers: readonly string[];
   dictionaryVersion: string;
@@ -21,10 +23,13 @@ type Context = { db: Pool; now: () => Date; gym: string; origin: URL; owner: Ret
 const status = { created: 201, reprint: 201, used: 409, duplicate: 409, exhausted: 503, retry: 503 } satisfies
   Record<Awaited<ReturnType<typeof issueNfc>>, number>;
 const uuidV7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const guidance = '/api/nfc/print-guidance';
 
 export function installNfcTrial(server: FastifyInstance, context: Context, trial: NfcTrial) {
   const { db, gym, now, owner, origin } = context;
   const { station, windowMs } = trial;
+  const simulation = trial.simulation && trial.printer && printSimulation(db, now, station, trial.printer);
+  if (simulation) trial.simulation?.connect(simulation.report);
   const activate = tapActivationTrial(new Map([[station, gym]]), windowMs, () => +now());
 
   async function request(tokenHash: string, cookie?: string) {
@@ -47,9 +52,11 @@ export function installNfcTrial(server: FastifyInstance, context: Context, trial
     }
     const { rows: [site] } = await db.query('SELECT id FROM gyms WHERE slug = $1', [gym]);
     if (!site || activate({ ...report, kind: 'contact' }) !== 'activated') return 409;
-    const result = await issueNfc(db, { tokenHash, userId: member.userId, gymId: site.id, printer: trial.printer,
+    const result = await issueNfcJob(db, { tokenHash, userId: member.userId, gymId: site.id, printer: trial.printer,
       issuedAt: now(), markers: trial.markers, dictionaryVersion: trial.dictionaryVersion }, trial.wasClaimed);
-    return status[result];
+    if (typeof result === 'string') return status[result];
+    simulation?.bind(result.jobId, member.userId, trial.simulation?.verifiedEmails.get(member.userId));
+    return result;
   }
 
   server.post('/api/nfc/issue', {
@@ -67,10 +74,15 @@ export function installNfcTrial(server: FastifyInstance, context: Context, trial
   }, async ({ body, headers }, reply) => {
     if (typeof body !== 'string' || !/^[a-f0-9]{64}$/.test(body)) return reply.code(400).send();
     const tokenHash = createHash('sha256').update(body).digest('hex');
-    return reply.code(await request(tokenHash, headers.cookie)).send();
+    const result = await request(tokenHash, headers.cookie);
+    if (typeof result === 'number') return reply.code(result).send();
+    if (simulation) reply.header('Location', guidance + '?jobId=' + result.jobId);
+    return reply.code(status[result.outcome]).send();
   });
 
-  server.get<{ Querystring: { jobId?: unknown } }>('/api/nfc/print-status', {
+  const paths = ['/api/nfc/print-status'];
+  if (simulation) paths.push(guidance);
+  for (const path of paths) server.get<{ Querystring: { jobId?: unknown } }>(path, {
     errorHandler(_, __, reply) { reply.code(500).send(); },
   }, async ({ headers, query }, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -78,8 +90,13 @@ export function installNfcTrial(server: FastifyInstance, context: Context, trial
     if (!member) return reply.code(401).send();
     const { jobId } = query;
     if (Object.keys(query).length !== 1 || typeof jobId !== 'string' || !uuidV7.test(jobId)) return reply.code(400).send();
-    const result = await readPrintStatus(db, { jobId, userId: member.userId }, now, trial.readPrint);
+    const result = await readPrintStatus(db, { jobId, userId: member.userId }, now, simulation?.readPrint ?? trial.readPrint);
     if (!result) return reply.code(404).send();
+    if (path === guidance && result === 'printed') {
+      const email = simulation?.email(jobId, member.userId);
+      if (!email) return reply.code(500).send();
+      return reply.send({ status: result, email });
+    }
     return reply.send({ status: result });
   });
 }
