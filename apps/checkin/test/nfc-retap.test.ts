@@ -102,7 +102,8 @@ for (const engine of [chromium, webkit]) test(`${engine.name()} mobile retap`, a
     await heading(help)
     assert.deepEqual(calls, ['issue'])
   })
-  for (const event of ['sign-out', 'timeout']) await t.test(`${event} discards an outstanding issue response`, async () => {
+  for (const event of ['sign-out', 'leave', 'cache', 'timeout']) await t.test(`${event} discards an outstanding issue response`, async () => {
+    const expected = event === 'sign-out' ? invalid : help
     if (event === 'timeout') await page.addInitScript(() => {
       const read = window.fetch
       window.fetch = (input, init) => read(input, { ...init, signal: null })
@@ -111,21 +112,30 @@ for (const engine of [chromium, webkit]) test(`${engine.name()} mobile retap`, a
         return Reflect.apply(later, target, args)
       } })
     })
-    const held = Promise.withResolvers<void>()
+    const held = Promise.withResolvers<void>(), delivered = Promise.withResolvers<void>()
     await page.route('**/api/nfc/issue', async route => {
+      calls.push(route.request().method() === 'POST' ? 'issue' : 'unexpected')
       await held.promise
-      await route.fulfill({ status: 201, headers: { Location: job } })
+      await route.fulfill({ status: 201, headers: { Location: job } }).finally(delivered.resolve)
     }, { times: 1 })
     try {
-      await tap()
+      await Promise.all([page.waitForRequest(origin + '/api/nfc/issue'), tap()])
       await heading(pending)
-      if (event === 'timeout') await page.evaluate(() => Reflect.get(window, 'expire')())
+      if (event === 'leave') {
+        await page.goto(origin)
+        await page.goBack()
+      } else if (event === 'cache') await page.evaluate(() => {
+        dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+        dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      })
+      else if (event === 'timeout') await page.evaluate(() => Reflect.get(window, 'expire')())
       else await page.evaluate(() => new BroadcastChannel('chalkcut-sign-out').postMessage('logout'))
-      await heading(event === 'timeout' ? help : invalid)
+      await heading(expected)
     } finally { held.resolve() }
+    await delivered.promise
     await page.reload()
-    await heading(event === 'timeout' ? help : invalid)
-    assert.deepEqual(calls, [])
+    await heading(expected)
+    assert.deepEqual(calls, ['issue'])
   })
   await t.test('anonymous tap goes to station login without the address', async () => {
     await tap(401)

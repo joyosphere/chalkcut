@@ -39,13 +39,13 @@ export async function openTap(root: HTMLElement) {
   render(<Guidance />, root)
   const request = new AbortController()
   const tabs = new BroadcastChannel('chalkcut-sign-out')
-  const cancel = () => { request.abort(); invalid() }
-  tabs.onmessage = cancel
-  addEventListener('pagehide', cancel, { signal: request.signal })
-  const timer = setTimeout(() => {
+  const uncertain = () => {
     request.abort()
     render(<Guidance help />, root)
-  }, 35_000)
+  }
+  tabs.onmessage = () => { request.abort(); invalid() }
+  addEventListener('pagehide', uncertain, { signal: request.signal })
+  const timer = setTimeout(uncertain, 35_000)
   request.signal.onabort = () => { clearTimeout(timer); tabs.close() }
   const response = await fetch('/api/nfc/issue', {
     method: 'POST', headers: { 'X-Checkin-Action': 'issue' }, body, signal: request.signal,
@@ -53,7 +53,7 @@ export async function openTap(root: HTMLElement) {
   }).catch(() => null)
   clearTimeout(timer)
   tabs.close()
-  removeEventListener('pagehide', cancel)
+  removeEventListener('pagehide', uncertain)
   if (request.signal.aborted) return
   if (response?.status === 401) return location.replace('/?entrance=station')
   if (response && [400, 403, 409].includes(response.status)) return invalid()
