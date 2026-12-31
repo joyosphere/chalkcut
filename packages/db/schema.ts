@@ -122,7 +122,7 @@ export const loginAttempts = pgTable('login_attempts', {
   check('login_attempts_state_check', sql`${table.state} ~ '\\S'`),
   check('login_attempts_nonce_check', sql`${table.nonce} ~ '\\S'`),
   check('login_attempts_verifier_check', sql`${table.verifier} ~ '\\S'`),
-  check('login_attempts_destination_check', sql`${table.destination} COLLATE "C" IN ('checkin', 'clips')`),
+  check('login_attempts_destination_check', sql`${table.destination} COLLATE "C" IN ('checkin', 'clips', 'home', 'poster', 'onsite')`),
   check('login_attempts_expiry_check', sql`isfinite(${table.expiresAt})`),
 ]);
 
