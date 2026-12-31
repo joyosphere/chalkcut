@@ -18,12 +18,13 @@ const markers = ['001101100111110100001010011101101000', '101010'.repeat(6), '01
 const args = markers.flatMap(bits => ['--marker', bits]);
 const entry = import.meta.dirname + '/station-server.js';
 
-function launch(t: TestContext, flags = args, env = {}, input = hash, corrupt = '', live = false) {
-  const inject = corrupt ? ['--input-type=module', '-e', `
+function launch(t: TestContext, flags = args, env = {}, input = hash, corrupt = '', live: boolean | 'single' = false) {
+  const inject = corrupt || live === 'single' ? ['--input-type=module', '-e', `
     const { seed, start } = await import(process.argv[1]);
     await start(async (db, options) => {
+      if (${live === 'single'}) Object.assign(db.options, { max: 1, connectionTimeoutMillis: 1500 });
       const batch = await seed(db, options);
-      await db.query(${JSON.stringify(corrupt)});
+      if (${!!corrupt}) await db.query(${JSON.stringify(corrupt)});
       return batch;
     });`] : [];
   const child = spawn(process.execPath, [...inject, entry, ...flags], { env: { PATH: process.env.PATH, ...env } });
@@ -60,7 +61,7 @@ for (const [name, flags, env, input] of [
   });
 }
 
-async function running(t: TestContext, flags = args, live = false) {
+async function running(t: TestContext, flags = args, live: boolean | 'single' = false) {
   const { child, finish, ready } = launch(t, flags, {}, hash, '', live);
   const line = await ready;
   assert.ok(line.startsWith('{'), 'expected server address and certificate');
@@ -68,7 +69,9 @@ async function running(t: TestContext, flags = args, live = false) {
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   async function command(value: string) {
     child.stdin.write(value + '\n');
-    return JSON.parse((await lines.next()).value!);
+    const line = await lines.next();
+    assert.ok(!line.done, 'station must answer each tap on a single connection');
+    return JSON.parse(line.value);
   }
   const ca = readFileSync(certificate, 'utf8');
   function post(value: string, path = '/trial/claim') {
@@ -114,6 +117,13 @@ test('SIGTERM and a second signal close TLS, stop PostgreSQL and remove its dire
   await assert.rejects(post(token), { code: 'ECONNREFUSED' });
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
   assert.equal(existsSync(root), false);
+});
+
+test('station tap checks the claim with one available connection', async t => {
+  const { command, post } = await running(t, args, 'single');
+  assert.equal((await command('tap 1')).outcome, 'created');
+  assert.equal((await post(token)).code, 200);
+  assert.equal((await command('tap 1')).outcome, 'reprint');
 });
 
 test('live taps reuse the marker after a claim and jobs distinguishes reports from claims', async t => {
