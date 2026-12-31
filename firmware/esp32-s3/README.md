@@ -629,3 +629,31 @@ PY
 이전 응답을 기다리거나 버퍼에 바이트가 남은 기록은 이번 부팅 내내 유지한다. 결과 불명 뒤에 같은 프린터를 다시 쓰려면 직원이 이전 출력물 처리와 대기 작업이 없음을 확인하고, 수신 출처를 새로 판단할 수 있도록 보드를 재부팅한다. 재부팅만으로 영속 보류가 풀리지는 않는다. 보류 해제 절차는 아직 연결하지 않았다.
 
 [USB 시험](test/station_usb.c)은 파서가 빈 상태에서 앞선 조회에 답이 없는 경우, 조회 전에 제출한 수신이 조회 완료 뒤에 도착하는 경우와 두 시각이 같은 경우를 나눠 출처가 0인지 확인한다. 전송 중에 연결을 끊거나 전체 길이의 실패 통지를 보내도 OUT 엔드포인트를 정지하고 비우는지 검사한다.
+
+## 스테이션 신뢰 무늬 목록
+
+[생성기](marker-list.mjs)는 격리 시험용 외부 파일의 각 줄을 `trial-6x6`과 짝지어 입력 순서대로 C 헤더에 쓴다. [원장 규칙](../../docs/history/decisions.md#2026-12-30)에 따라 테두리 안쪽 6×6칸을 왼쪽 위부터 행 순서로 읽는다. 검정은 0, 흰색은 1이다. 비트를 뒤집지 않는다.
+
+- 각 줄은 ASCII `0`과 `1`만으로 정확히 36자여야 한다. LF와 CRLF를 허용하고 마지막 줄바꿈 한 번은 생략할 수 있다. 공백, 단독 CR, 빈 줄과 끝의 추가 줄바꿈은 거부한다. 빈 파일이나 똑같은 줄이 두 번 나온 파일도 거부한다. 회전하면 같아지는 무늬는 [격리 서버](../../apps/api/README.md#합성-작업과-함께-격리-스테이션-서버-실행하기)의 원장 등록 단계에서 거부하므로 함께 넣지 않는다.
+- 저장소 밖의 합성 목록 경로를 `list`에 지정한다. 출력에는 입력과 다른 새 경로를 사용한다. 경로 오류에는 사용법과 원인을, 내용 오류에는 사용법과 첫 오류의 줄 번호를 한 줄로 표시한다. 종료 코드가 0일 때만 이번 헤더를 사용한다.
+- 헤더를 포함하는 쪽에서 `main`을 include 경로에 추가한다. [인수 검증 함수](main/station_job.h)에 `station_markers`와 `station_marker_count`를 함께 넘긴다. 현재 앱 빌드는 헤더를 사용하지 않는다. 생성기는 개수를 제한하지 않으며 통합 담당자가 실제 목록을 넣어 빌드한 뒤 파티션 여유를 확인한다.
+
+저장소 루트에서 헤더만 만들거나 [호스트 시험](test/marker-list.test.mjs)을 실행한다. 시험은 임시 목록과 헤더를 만들고 C 검증 함수를 일반 설정과 ASan·UBSan 설정으로 각각 컴파일한다.
+
+```sh
+out=$(mktemp -d)
+node firmware/esp32-s3/marker-list.mjs "$list" "$out/station_markers.h"
+node --test firmware/esp32-s3/test/marker-list.test.mjs
+```
+
+헤더와 격리 서버에 한 번 읽은 목록을 그대로 쓰려면 [서버 준비 절차](../../apps/api/README.md#합성-작업과-함께-격리-스테이션-서버-실행하기)에 따라 `hash_file`을 준비하고 루트에서 `node_modules/.bin/tsc -p apps/api`를 실행한다. 새 `out` 디렉터리를 만든 뒤 다음 한 명령으로 헤더를 생성하고 같은 순서로 각 무늬를 `--marker`에 전달한다. 서버가 등록을 마치지 못하면 시험을 중단한다.
+
+```sh
+node --input-type=module -e '
+  import { generateMarkers } from "./firmware/esp32-s3/marker-list.mjs";
+  import { start } from "./apps/api/.build/test/station-server.js";
+  const markers = generateMarkers(...process.argv.splice(2));
+  for (const bits of markers) process.argv.push("--marker", bits);
+  await start();
+' -- station-server "$list" "$out/station_markers.h" < "$hash_file"
+```
