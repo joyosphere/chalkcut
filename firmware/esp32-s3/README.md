@@ -732,6 +732,17 @@ tap 2: HTTPS, address changed
 
 두 차례의 태깅 시점은 시연에서 직접 지정한다. EEPROM 쓰기 순서와 전원 차단, 무선 통신, 휴대폰 호환성, 접촉 구분과 유효시간, 서버 권한과 출력은 검증하지 않는다.
 
+## 가상 BOOT 태깅
+
+저장소 루트에서 `node --test firmware/esp32-s3/test/boot-contact.test.mjs`로 [두 휴대폰의 접촉](test/boot-contact.test.mjs)을 시험한다. 실제 버튼과 무선 통신, 브라우저 로그인, 인쇄는 사용하지 않는다.
+
+1. 격리 시험마다 [가상 태그](sen21274.mjs)의 `createBootContact({ station, gym, now })`를 한 번 호출하고 두 휴대폰이 함께 쓴다. 합성 스테이션과 암장, [활성화 판정](../../apps/api/nfc-checkin/tap-activation.ts)과 같은 밀리초 시계(기본값 `Date.now`)를 쓴다.
+2. `press('A')` 또는 `press('B')`로 선택한 휴대폰에만 `{ phone, address }`를 전달한다. 누른 채 다시 눌러도 주소가 더 나오지 않는다. 주소는 메모리에서만 읽고 열거나 기록하지 않는다.
+3. `release(phone, true)`로 접촉을 확인한다. 두 번째 인자가 정확히 `true`일 때만 확인하며, 두 접촉이 겹치면 놓는 순서와 관계없이 둘 다 중첩으로 보고한다. 놓은 뒤 다시 누르면 새 주소가 나온다.
+4. [발급 요청](../../apps/api/nfc-checkin/issue-request.ts)의 `readContact(tokenHash, signal)`에 같은 이름의 함수를 넘긴다. 주소 경로의 첫 슬래시를 뺀 64자 토큰을 SHA-256으로 해시한다. 버튼을 놓기 전의 조회는 최종 보고를 기다린다. 모르는 해시나 취소된 조회는 `undefined`를 돌려준다.
+
+활성화 판정은 처음 누른 시각부터 15초 미만과 30초 미만을 각각 시험한다. 같은 스테이션에서 다른 접촉을 재현할 때는 시작 시각을 최소 1ms 떨어뜨린다. 늦게 연 알림도 조회할 수 있도록 시험 중에는 해시별 보고를 보관하고 시험이 끝나면 인스턴스를 폐기한다.
+
 ## PN532 휴대폰 태깅 시험
 
 [독립 앱](pn532/main/trial.c)은 ELECHOUSE NFC MODULE V3의 HSU(스위치 1·2 OFF)를 쓴다. ESP32-S3-DevKitC-1 v1.1의 UART1은 TX GPIO17→RXD, RX GPIO18←TXD, 115200 8N1이다. [NXP 매뉴얼](https://www.nxp.com/docs/en/user-guide/141520.pdf) §6.2.2.2, §6.3.2, §7.2.11, §7.3.14~17에 따라 모듈을 깨우고 수동 모드의 Type 4 태그로 응답한다. 읽기 전용 NDEF 파일에는 합성 HTTPS 주소 한 건만 둔다. 플래시 초기화, 네트워크 접속과 출력은 하지 않는다.

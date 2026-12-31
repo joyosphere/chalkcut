@@ -1,3 +1,5 @@
+import { createHash, randomBytes } from 'node:crypto';
+
 // ST AN4911 §3: 8-byte CC, free RF read, no RF write, (8192 - 8) / 8 units.
 const cc = [0xe2, 0x43, 0, 1, 0, 0, 0x03, 0xff];
 const host = 'tap.invalid/';
@@ -39,6 +41,49 @@ export function createTag() {
       read() { return readAddress(image); },
       bytes() { return image.slice(); },
       write() { return false; },
+    },
+  };
+}
+
+// One isolated run. Keep earlier reports for phones that open their notification late.
+export function createBootContact({ station, gym, now = Date.now }) {
+  const tag = createTag();
+  const held = new Map();
+  const reports = new Map();
+  return {
+    press(phone) {
+      if ((phone !== 'A' && phone !== 'B') || held.has(phone)) return;
+      const touchedAt = now();
+      const token = randomBytes(32).toString('hex');
+      tag.station.write(encodeTrial(token));
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      const { promise, resolve } = Promise.withResolvers();
+      reports.set(tokenHash, promise);
+      held.set(phone, { tokenHash, touchedAt, resolve });
+      if (held.size > 1) {
+        for (const contact of held.values()) contact.overlap = true;
+      }
+      return { phone, address: tag.phone.read() };
+    },
+    release(phone, confirmed) {
+      if (!held.has(phone)) return;
+      const { tokenHash, touchedAt, overlap, resolve } = held.get(phone);
+      const evidence = overlap ? 'overlap' : (confirmed === true ? 'confirmed' : 'unconfirmed');
+      resolve(Object.freeze({ station, gym, tokenHash, touchedAt, evidence }));
+      held.delete(phone);
+    },
+    async readContact(tokenHash, signal) {
+      const report = reports.get(tokenHash);
+      if (!report || signal?.aborted) return;
+      if (!signal) return report;
+      const { promise, resolve } = Promise.withResolvers();
+      const cancel = () => resolve(undefined);
+      signal.addEventListener('abort', cancel);
+      try {
+        return await Promise.race([report, promise]);
+      } finally {
+        signal.removeEventListener('abort', cancel);
+      }
     },
   };
 }
