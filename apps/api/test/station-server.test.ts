@@ -108,14 +108,15 @@ test('SIGTERM and a second signal close TLS, stop PostgreSQL and remove its dire
   assert.equal(existsSync(root), false);
 });
 
-test('the registered token claims the first job once and a report keeps the printer held', async t => {
+test('the registered token claims each job in order with and without a report', async t => {
   const { post, jobs } = await running(t);
-  const first = await post(token);
-  assert.equal(first.code, 200);
-  assert.deepEqual(JSON.parse(first.body), { jobId: jobs[0], markerBits: markers[0], dictionaryVersion: 'trial-6x6' });
-  assert.equal((await post(token)).code, 204);
-  assert.equal((await post(token, '/trial/attempt/' + jobs[0])).code, 204);
-  assert.equal((await post(token)).code, 204);
+  for (const [index, markerBits] of markers.entries()) {
+    const job = await post(token);
+    assert.equal(job.code, 200);
+    assert.deepEqual(JSON.parse(job.body), { jobId: jobs[index], markerBits, dictionaryVersion: 'trial-6x6' });
+    if (index === 0) assert.deepEqual(await post(token, '/trial/attempt/' + jobs[0]), { code: 204, body: '' });
+  }
+  assert.deepEqual(await post(token), { code: 204, body: '' });
 });
 
 test('the printed order matches every queued job and ledger marker', async t => {

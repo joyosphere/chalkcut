@@ -18,16 +18,15 @@ CREATE TABLE station_trial.queue (
   UNIQUE (printer_id, position)
 );
 
--- One durable row is both the consumed job and the unresolved printer hold.
 CREATE TABLE station_trial.claims (
   job_id station_trial.id PRIMARY KEY,
-  printer_id station_trial.id NOT NULL UNIQUE,
+  printer_id station_trial.id NOT NULL,
   station_id station_trial.id NOT NULL,
   gym_id station_trial.id NOT NULL,
   ledger_id integer NOT NULL
 );
 
--- A receipt is not an outcome. The claim remains the printer hold.
+-- A receipt is not an outcome.
 CREATE TABLE station_trial.attempts (
   job_id station_trial.id PRIMARY KEY REFERENCES station_trial.claims (job_id)
 );

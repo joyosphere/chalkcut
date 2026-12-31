@@ -11,11 +11,12 @@ export function trialStationClaim(db: Pool, current: () => unknown) {
     if (!binding) return 'denied';
 
     // Validate only the queue head. A bad mapping must not advance the next member.
-    // The pool commits the claim and printer hold together before exposing the job.
     const { rows } = await db.query<TrialJob>(`
       WITH head AS (
-        SELECT job_id, printer_id FROM station_trial.queue
-        WHERE printer_id = $1 ORDER BY position LIMIT 1
+        SELECT job_id, printer_id FROM station_trial.queue q
+        WHERE printer_id = $1
+          AND NOT EXISTS (SELECT FROM station_trial.claims c WHERE c.job_id = q.job_id)
+        ORDER BY position LIMIT 1
       ), eligible AS (
         SELECT j.id, g.gym_id, g.ledger_id, i.marker_bits, i.dictionary_version
         FROM head h JOIN station_trial.printers p ON p.printer_id = h.printer_id
