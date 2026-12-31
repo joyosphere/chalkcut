@@ -248,7 +248,7 @@ Google 로그인 실패 응답은 본문이 없고 `Cache-Control: no-store`다.
 
 - `POST /trial/claim`은 [인수](#e3s--격리-출력-작업-인수)가 확정되면 200과 문자열 필드 `jobId`, `markerBits`, `dictionaryVersion`만 담은 JSON 객체를 반환한다. 전달할 작업이 없으면 빈 204를 반환한다.
 - `POST /trial/attempt/<작업 ID>`는 소문자 UUIDv7을 받는다. [시도 보고](#e3r--격리-스테이션-시도-보고)를 처음 저장하면 빈 204를 반환하고 중복 보고는 거부한다.
-- 본문은 비우고 `Content-Length`는 생략하거나 `0`으로 보낸다. 다른 메서드·경로, 쿼리, 본문과 분할 전송은 빈 400으로 거부한다. 두 경로 모두 `Authorization` 헤더 하나로만 Bearer 토큰을 받는다. 권한 거부는 빈 403, 저장 오류는 빈 500이다. 응답에는 `Cache-Control: no-store`를 적용한다.
+- 본문은 비우고 `Content-Length`는 생략하거나 `0`으로 보낸다. 다른 메서드·경로, 쿼리, 본문과 분할 전송은 빈 400으로 거부한다. 두 경로 모두 `Authorization` 헤더 하나로만 Bearer 토큰을 받는다. 권한 거부는 빈 403, 저장 오류는 빈 500이다.
 - 응답 유실이나 오류로 미전송을 확정하지 않는다. 자동 재시도·리디렉션·완료 판정·보류 해제는 하지 않는다. [루프백 시험](test/station-job-claim.test.ts)은 `npm test -w @chalkcut/api`에서 OpenSSL로 임시 인증서를 만들고 같은 격리 DB에 서버를 다시 연결해 보류를 확인한다.
 - 기기는 [수신 버퍼](../../firmware/esp32-s3/main/station_client.h)와 [인수 검증 함수](../../firmware/esp32-s3/main/station_job.c)에 따라 200 응답의 JSON 본문 전체를 1~512바이트까지 받는다. 서버가 길이를 제한하지 않으므로 [기기 시험](../../firmware/esp32-s3/test/job/host.c)의 상한을 함께 확인한다.
 - `markerBits`는 정사각형을 이루는 0과 1의 문자열이며 사전 버전과 함께 기기의 신뢰 목록에 있어야 한다. [76mm 견본](../../firmware/esp32-s3/README.md#e3g-76mm-합성-마커)은 안쪽 6×6칸을 위에서 아래로, 각 행은 왼쪽부터 원장 그대로 보낸다(검정 0, 흰색 1). [라벨 조립 함수](../../firmware/esp32-s3/main/station_label.c)만 그리기 직전에 한 번 반전한다.

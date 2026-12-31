@@ -36,11 +36,11 @@ E6-1은 주입한 목록으로 카드 갱신과 조회 실패 시 재시도까�
 
 ## L3 · 본인 출력 상태 조회
 
-[격리 HTTP 시험](../apps/api/test/login-session.test.ts)에서 단기 세션 만료 전후와 같은 브라우저의 계정 전환을 재현한다. [조회 응답](../apps/api/README.md#l3--본인-출력-상태-조회)으로 이전 회원의 최초 출력이나 재출력을 구별할 수 없어야 한다. L3D에서는 같은 회원의 발급 두 건이 모두 열려 있어도 서울 자정부터 당일 작업의 결과만 읽는지 확인한다. 실제 출력 증거는 [N2](open-issues.md)에서 확인한다.
+[격리 HTTP 시험](../apps/api/test/login-session.test.ts)에서 단기 세션 만료 전후와 같은 브라우저의 계정 전환을 재현한다. [조회 응답](../apps/api/README.md#l3--본인-출력-상태-조회)으로 이전 회원의 최초 출력이나 재출력을 구별할 수 없어야 한다. L3D에서는 같은 회원의 발급 두 건이 모두 열려 있어도 서울 자정부터 당일 작업의 결과만 읽는지 확인한다. 조회 결과는 [재출력](nfc-checkin-prd.md#f5-중복과-현장-장애)의 조건으로 쓰지 않는다.
 
 ## E2 · 합성 라벨 배치
 
-[시험용 생성기](../apps/checkin/server/src/render-trial-label-zpl.ts)는 S01의 예시 도메인과 그 하위 도메인으로 만든 합성 주소만 받는다. [T15 회귀 검사](../apps/checkin/server/test/render-trial-label-zpl.test.ts)는 72·76mm 견본, 전체 주소와 한 장 요청을 검사한다. [T17 기록](history/2026-12-26.md#e2-합성-라벨-시험)에서 계산한 여백과 명령 크기를 확인한다. ESP32 전송과 실측은 E2P에서 진행한다.
+[시험용 생성기](../apps/checkin/server/src/render-trial-label-zpl.ts)는 S01의 예시 도메인과 그 하위 도메인으로 만든 합성 주소만 받는다. [T15 회귀 검사](../apps/checkin/server/test/render-trial-label-zpl.test.ts)는 72·76mm 견본, 전체 주소와 한 장 요청을 검사한다. [T17 기록](history/2026-12-26.md#e2-합성-라벨-시험)에서 계산한 여백과 명령 크기를 확인한다. 고정 작업의 [ESP32 전송](../firmware/esp32-s3/T17.md#e2p-합성-라벨-전송)과 [7단계 복구 시험](nfc-checkin-plan.md#7단계-실물-시험과-중단-조건)을 구분한다.
 
 ## 웹 인수표
 
