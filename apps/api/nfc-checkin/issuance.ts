@@ -1,4 +1,6 @@
 import pg from 'pg';
+import { trialQueue } from './station-queue.js';
+import type { TrialPrinter } from './types.js';
 
 type VerifiedTap = {
   tokenHash: string;
@@ -7,6 +9,7 @@ type VerifiedTap = {
   issuedAt: Date;
   dictionaryVersion: string;
   markers: readonly string[];
+  printer?: TrialPrinter;
 };
 type IssuanceOutcome = 'created' | 'reprint' | 'used' | 'duplicate' | 'exhausted' | 'retry';
 type WasClaimed = (jobId: string) => boolean | Promise<boolean>;
@@ -27,7 +30,8 @@ export async function issueNfc(db: pg.Pool, tap: VerifiedTap, wasClaimed?: WasCl
   } finally { client.release(); }
 }
 
-async function record(db: pg.PoolClient, tap: VerifiedTap, wasClaimed?: WasClaimed): Promise<IssuanceOutcome> {
+async function record(db: pg.PoolClient, tap: VerifiedTap, readClaim?: WasClaimed): Promise<IssuanceOutcome> {
+  const queue = tap.printer && trialQueue(db, tap.gymId, tap.printer);
   const grant = await db.query(`INSERT INTO tap_grants (token_hash) VALUES ($1)
     ON CONFLICT (token_hash) DO NOTHING RETURNING id`, [tap.tokenHash]);
   if (!grant.rowCount) return 'used';
@@ -39,6 +43,7 @@ async function record(db: pg.PoolClient, tap: VerifiedTap, wasClaimed?: WasClaim
     [tap.userId, tap.gymId, tap.issuedAt]);
   const issuance = current.rows[0];
   if (issuance) {
+    const wasClaimed = queue?.wasClaimed ?? readClaim;
     if (!wasClaimed) return 'duplicate';
     // Read the ledger after locking the issuance, including jobs not yet queued.
     const jobs = await db.query<{ id: string }>('SELECT id FROM print_jobs WHERE issuance_id = $1', [issuance.id]);
@@ -46,8 +51,10 @@ async function record(db: pg.PoolClient, tap: VerifiedTap, wasClaimed?: WasClaim
     for (const job of jobs.rows) {
       if (!await wasClaimed(job.id)) return 'duplicate';
     }
-    await db.query('INSERT INTO print_jobs (issuance_id, reprint_grant_id, requested_at) VALUES ($1, $2, $3)',
+    const job = await db.query(`INSERT INTO print_jobs (issuance_id, reprint_grant_id, requested_at)
+      VALUES ($1, $2, $3) RETURNING id`,
       [issuance.id, grant.rows[0].id, tap.issuedAt]);
+    await queue?.enqueue(job.rows[0].id);
     return 'reprint';
   }
   const candidates = await db.query<{ bits: string }>(`SELECT bits FROM unnest($1::text[]) WITH ORDINALITY c(bits, n)
@@ -63,8 +70,9 @@ async function record(db: pg.PoolClient, tap: VerifiedTap, wasClaimed?: WasClaim
         ON CONFLICT (gym_id, issued_on, user_id) WHERE ended_at IS NULL DO NOTHING RETURNING id`,
         [grant.rows[0].id, tap.userId, tap.gymId, tap.issuedAt, tap.dictionaryVersion, bits]);
       if (!issued.rowCount) return 'duplicate';
-      await db.query('INSERT INTO print_jobs (issuance_id, requested_at) VALUES ($1, $2)',
+      const job = await db.query('INSERT INTO print_jobs (issuance_id, requested_at) VALUES ($1, $2) RETURNING id',
         [issued.rows[0].id, tap.issuedAt]);
+      await queue?.enqueue(job.rows[0].id);
       return 'created';
     } catch (error) {
       if (!(error instanceof pg.DatabaseError && error.code === '23P01' &&

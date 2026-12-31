@@ -57,14 +57,12 @@ async function command(db: pg.Pool, { users, markers, gymId, entry }: Awaited<Re
   if (!userId) return { error: 'Invalid command' };
   const tokenHash = randomBytes(32).toString('hex');
   const outcome = await issueNfc(db, { userId, gymId, tokenHash, issuedAt: new Date(),
-    markers: [markers[index]], dictionaryVersion: 'trial-6x6' }, async id =>
-    (await db.query('SELECT FROM station_trial.claims WHERE job_id = $1', [id])).rowCount === 1);
+    markers: [markers[index]], dictionaryVersion: 'trial-6x6', printer: entry });
   if (outcome !== 'created' && outcome !== 'reprint') return { outcome };
-  const job = await db.query(`INSERT INTO station_trial.queue
-    SELECT j.id, $1, (SELECT count(*) + 1 FROM station_trial.queue)
+  const job = await db.query(`SELECT j.id AS job_id
     FROM print_jobs j JOIN sticker_issuances i ON j.issuance_id = i.id
     JOIN tap_grants g ON g.id = COALESCE(j.reprint_grant_id, i.tap_grant_id)
-    WHERE g.token_hash = $2 RETURNING job_id`, [entry.printerId, tokenHash]);
+    WHERE g.token_hash = $1`, [tokenHash]);
   return { outcome, jobId: job.rows[0].job_id };
 }
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, randomUUIDv7 } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { after, before, beforeEach, test, type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,8 +10,10 @@ import { customFetch } from 'openid-client';
 import pg from 'pg';
 import { buildApi, buildRegistrationApi } from '../checkin.js';
 import { issueStickerLabel } from '../issue-sticker-label.js';
+import type { TrialPrinter } from '../nfc-checkin/types.js';
 import { mediaStore, memberClips } from './fixtures/member-clips.js';
 import { localIssuer } from './local-issuer.js';
+import { loopback } from './support/station-https.js';
 
 const host = process.env.CHALKCUT_TEST_SOCKET;
 if (!host || !/^\/tmp\/chalkcut-pg\.[A-Za-z0-9]+$/.test(host)) throw Error('Use npm test for a private PostgreSQL cluster');
@@ -37,6 +40,7 @@ const options = { db, gym: 'theclimb-seongsu', codes: new Set<string>(), now: ()
     report: (event: unknown) => { diagnostics.push(event); } } };
 const api = await buildApi({ ...options, openClipMedia: mediaStore().openClipMedia });
 before(async () => {
+  await db.query(readFileSync(new URL('../../nfc-checkin/station-trial.sql', import.meta.url), 'utf8'));
   await db.query('INSERT INTO gyms (slug) VALUES ($1)', [otherGym]);
   await api.listen(0, '127.0.0.1'); base = await api.getUrl();
 });
@@ -1292,22 +1296,24 @@ async function ledger(grants: number, issued: number, jobs: number, uses = jobs)
     (SELECT count(*)::int FROM print_grant_uses) AS uses`);
   assert.deepEqual(result.rows, [{ grants, issued, jobs, uses }]);
 }
-async function stationTrial(t: TestContext, windowMs: 15000 | 30000 = 15000) {
+async function stationTrial(t: TestContext, windowMs: 15000 | 30000 = 15000,
+  printer?: TrialPrinter & { stationId: string }, pool = db) {
+  const station = printer?.stationId ?? 'entry';
   const contact = (raw: string, evidence: 'confirmed' | 'unconfirmed' | 'overlap' = 'confirmed') =>
-    ({ tokenHash: digest(raw), station: 'entry', gym: options.gym, touchedAt: ++now, evidence });
+    ({ tokenHash: digest(raw), station, gym: options.gym, touchedAt: ++now, evidence });
   const reports = new Map<string, ReturnType<typeof contact>>();
   const successes = new Map<string, number>();
   const claimed = new Set<string>();
   const nfcTrial = {
-    station: 'entry', windowMs, markers: ['0001'], dictionaryVersion: 'v1',
+    station, printer, windowMs, markers: ['0001'], dictionaryVersion: 'v1',
     async readContact(key: string) { return reports.get(key); },
-    wasClaimed: (jobId: string) => claimed.has(jobId),
+    wasClaimed: printer ? undefined : (jobId: string) => claimed.has(jobId),
     readPrint(jobId: string) {
       const completedAt = successes.get(jobId);
       if (completedAt) return { jobId, completedAt, status: 'printed' as const };
     },
   };
-  const settings = { ...options, nfcTrial };
+  const settings = { ...options, db: pool, nfcTrial };
   const app = await buildApi(settings);
   t.after(() => app.close());
   await app.listen(0, '127.0.0.1');
@@ -1325,6 +1331,85 @@ async function stationTrial(t: TestContext, windowMs: 15000 | 30000 = 15000) {
   return { post, touch, reports, contact, url, successes, claimed, nfcTrial };
 }
 const empty = (status: number) => [status, 'no-store', ''];
+
+async function queuedTrial(t: TestContext, pool = db) {
+  const secret = token();
+  const printer = { stationId: randomUUIDv7(), gymId: randomUUIDv7(), printerId: randomUUIDv7() };
+  await db.query('TRUNCATE station_trial.gyms, station_trial.printers, station_trial.queue, station_trial.claims, station_trial.attempts');
+  await db.query('INSERT INTO station_trial.gyms SELECT $1, id FROM gyms WHERE slug = $2', [printer.gymId, options.gym]);
+  await db.query('INSERT INTO station_trial.printers VALUES ($1, $2)', [printer.printerId, printer.gymId]);
+  const { send } = await loopback(t, pool, () => [{ ...printer, tokenHash: digest(secret) }], secret);
+  return { ...await stationTrial(t, 15000, printer, pool), receive: () => send('/trial/claim') };
+}
+
+test('Trial queue: one verified tap delivers one job to the registered printer', async t => {
+  const { post, touch, receive, url } = await queuedTrial(t), cookie = await member(), raw = touch();
+  assert.deepEqual(await post(cookie, raw), empty(201));
+  assert.deepEqual(await post(cookie, raw), empty(409));
+  await ledger(1, 1, 1);
+  const jobId = (await db.query('SELECT id FROM print_jobs')).rows[0].id;
+  const job = await receive();
+  assert.equal(job.status, 200);
+  assert.deepEqual(JSON.parse(job.text), { jobId, markerBits: '0001', dictionaryVersion: 'v1' });
+  const status = await fetch(new URL(statusPath + '?jobId=' + jobId, url), { headers: { cookie } });
+  assert.deepEqual(await status.json(), { status: 'pending' });
+  assert.equal((await receive()).status, 204);
+});
+
+test('Trial queue: one connection handles pending taps and same-marker reprints after a claim', async t => {
+  const pool = new pg.Pool({ ...connection, max: 1, connectionTimeoutMillis: 2000 });
+  t.after(() => pool.end());
+  const { post, touch, receive, nfcTrial } = await queuedTrial(t, pool), cookie = await member();
+  assert.deepEqual(await post(cookie, touch()), empty(201));
+  const pending = touch();
+  assert.deepEqual(await post(cookie, pending), empty(409));
+  const original = JSON.parse((await receive()).text);
+  assert.deepEqual(await post(cookie, pending), empty(409));
+  nfcTrial.markers.length = 0;
+  assert.deepEqual(await post(cookie, touch()), empty(201));
+  assert.deepEqual(await post(cookie, touch()), empty(409));
+  await ledger(4, 1, 2);
+  const reprint = JSON.parse((await receive()).text);
+  assert.notEqual(reprint.jobId, original.jobId);
+  assert.deepEqual(reprint, { ...original, jobId: reprint.jobId });
+  assert.equal((await receive()).status, 204);
+});
+
+test('Trial queue: a mismatched gym rolls back both issuance and queue entry', async t => {
+  const { post, touch } = await queuedTrial(t), cookie = await member();
+  await db.query('UPDATE station_trial.gyms SET ledger_id = ledger_id + 1');
+  assert.deepEqual(await post(cookie, touch()), empty(500));
+  await ledger(0, 0, 0);
+  assert.equal((await db.query('SELECT FROM station_trial.queue')).rowCount, 0);
+});
+
+test('Trial queue: a claim outside the assigned printer does not release a pending job', async t => {
+  const { post, touch, receive } = await queuedTrial(t), cookie = await member();
+  assert.deepEqual(await post(cookie, touch()), empty(201));
+  assert.equal((await receive()).status, 200);
+  await db.query('UPDATE station_trial.claims SET printer_id = uuidv7()');
+  assert.deepEqual(await post(cookie, touch()), empty(409));
+  await ledger(2, 1, 1);
+});
+
+test('Trial queue: concurrent members take distinct positions and keep one pending job each', async t => {
+  const { post, touch, receive, nfcTrial } = await queuedTrial(t), first = await member();
+  provider.setSubject('member-b');
+  const second = await member();
+  nfcTrial.markers.push('1110');
+  for (const cookie of [first, second]) assert.deepEqual(await post(cookie, touch()), empty(201));
+  const originals = [JSON.parse((await receive()).text), JSON.parse((await receive()).text)];
+  const requests = await overlap('LOCK TABLE station_trial.queue IN SHARE MODE',
+    () => [post(first, touch()), post(second, touch()), post(first, touch()), post(second, touch())]);
+  const results = await Promise.all(requests);
+  for (const i of [0, 1]) assert.deepEqual([results[i], results[i + 2]].sort(), [empty(201), empty(409)]);
+  await ledger(6, 2, 4);
+  const reprints = [JSON.parse((await receive()).text), JSON.parse((await receive()).text)];
+  assert.deepEqual(reprints.map(job => job.markerBits).sort(), originals.map(job => job.markerBits).sort());
+  assert.deepEqual(reprints.map(job => job.jobId),
+    (await db.query('SELECT job_id FROM station_trial.queue ORDER BY position OFFSET 2')).rows.map(row => row.job_id));
+  assert.equal((await receive()).status, 204);
+});
 
 test('L2H: twenty requests bind one job to the winning verified member', async t => {
   const { post, touch } = await stationTrial(t), first = await member();

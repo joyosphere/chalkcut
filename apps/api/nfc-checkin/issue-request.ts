@@ -5,9 +5,11 @@ import type { checkinSessions } from '../checkin-session.js';
 import { issueNfc } from './issuance.js';
 import { readPrintStatus } from './print-status.js';
 import { tapActivationTrial, type TapContact } from './tap-activation.js';
+import type { TrialPrinter } from './types.js';
 
 export type NfcTrial = {
   station: string;
+  printer?: TrialPrinter;
   windowMs: 15000 | 30000;
   markers: readonly string[];
   dictionaryVersion: string;
@@ -45,7 +47,7 @@ export function installNfcTrial(server: FastifyInstance, context: Context, trial
     }
     const { rows: [site] } = await db.query('SELECT id FROM gyms WHERE slug = $1', [gym]);
     if (!site || activate({ ...report, kind: 'contact' }) !== 'activated') return 409;
-    const result = await issueNfc(db, { tokenHash, userId: member.userId, gymId: site.id,
+    const result = await issueNfc(db, { tokenHash, userId: member.userId, gymId: site.id, printer: trial.printer,
       issuedAt: now(), markers: trial.markers, dictionaryVersion: trial.dictionaryVersion }, trial.wasClaimed);
     return status[result];
   }
