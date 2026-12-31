@@ -711,6 +711,27 @@ for mode in plain sanitized; do
 done
 ```
 
+## 가상 SEN-21274 주소 읽기
+
+저장소 루트에서 Node.js만으로 [시연](sen21274.mjs)과 [시험](test/sen21274.test.mjs)을 실행한다. 시연에는 네트워크 권한을 주지 않는다. 외부 입력, 장비와 서버가 필요 없다.
+
+```sh
+node --permission firmware/esp32-s3/sen21274.mjs
+node --test firmware/esp32-s3/test/sen21274.test.mjs
+```
+
+```text
+tap 1: HTTPS, repeat unchanged
+tap 2: HTTPS, address changed
+```
+
+- `createTag()`가 돌려주는 `station.write(encodeTrial(id))`로 시험 주소를 교체한다. `id`는 영문 소문자와 숫자 1~237자로 만든 합성 식별자다. 대상은 `tap.invalid`로 고정한다. `phone.read()`는 주소를 메모리에서만 돌려준다. 주소와 `phone.bytes()`로 얻은 바이트 사본은 로그에 남기지 않는다.
+- [ST AN4911](https://www.st.com/resource/en/application_note/dm00328901.pdf) §3~6과 [SparkFun ST25DV64KC 문서](https://docs.sparkfun.com/SparkFun_ST25DV64KC_Arduino_Library/api_SFE_ST25DV64KC_NDEF/)를 따른다. 8바이트 CC는 `E2 43 00 01 00 00 03 FF`다. `03 FF`는 CC를 뺀 8,184바이트를 8로 나눈 값이다. SparkFun 기본값의 `40`을 읽기 전용 표시 `43`으로 바꾸고 `phone.write()`는 항상 거부한다. 실물의 무선 쓰기 보호 설정은 별도 검증 대상이다.
+- CC 뒤에는 `03 L D1 01 P 55 04`, 합성 호스트와 경로, 끝 표시 `FE`를 둔다. 단일 URI 레코드의 본문 길이 P에는 HTTPS 식별값 `04`를 포함한다. 메시지 길이 L은 P+4이며 한 바이트로 표현하는 254까지만 지원한다.
+- 쓰기 한 번은 CC부터 끝 표시까지 전달된 바이트 전체를 교체한다. 중단을 재현하려면 `station.write(bytes.slice(0, cut))`로 앞부분만 넘긴다. 이전 기록의 나머지는 이어 붙이지 않는다. 빈 태그, 손상된 형식과 미완성 기록은 `null`로 읽힌다. 형식이 맞는 다른 합성 주소로 바뀐 경우는 구별할 수 없다.
+
+두 차례의 태깅 시점은 시연에서 직접 지정한다. EEPROM 쓰기 순서와 전원 차단, 무선 통신, 휴대폰 호환성, 접촉 구분과 유효시간, 서버 권한과 출력은 검증하지 않는다.
+
 ## PN532 휴대폰 태깅 시험
 
 [독립 앱](pn532/main/trial.c)은 ELECHOUSE NFC MODULE V3의 HSU(스위치 1·2 OFF)를 쓴다. ESP32-S3-DevKitC-1 v1.1의 UART1은 TX GPIO17→RXD, RX GPIO18←TXD, 115200 8N1이다. [NXP 매뉴얼](https://www.nxp.com/docs/en/user-guide/141520.pdf) §6.2.2.2, §6.3.2, §7.2.11, §7.3.14~17에 따라 모듈을 깨우고 수동 모드의 Type 4 태그로 응답한다. 읽기 전용 NDEF 파일에는 합성 HTTPS 주소 한 건만 둔다. 플래시 초기화, 네트워크 접속과 출력은 하지 않는다.
