@@ -1782,3 +1782,133 @@ test('L3: a claimed reprint stays unknown to its owner after another tap', async
   assert.deepEqual(await get(device, reprint), empty(404));
   await ledger(5, 1, 3);
 });
+
+async function home(cookie = '', forged = '', origin = base) {
+  const res = await fetch(origin + '/api/home' + (forged ? '?userId=' + forged : ''),
+    { headers: { cookie, 'x-user-id': forged } });
+  assert.equal(res.headers.has('set-cookie'), false);
+  return [res.status, res.headers.get('cache-control'), res.ok ? await res.json() : await res.text()];
+}
+const welcome = (lastGym: string | null, ...previews: unknown[]) => [200, 'no-store', { lastGym, previews }];
+
+test('H02: anonymous and expired sessions cannot read home', async () => {
+  const cookie = await login();
+  now += ttl * 1000;
+  assert.deepEqual([await home(), await home(cookie)], [empty(401), empty(401)]);
+});
+
+test('H02: a generic owner is not a member session', async t => {
+  const app = await buildRegistrationApi({ ...options, authenticate: async () => 'legacy-owner' });
+  t.after(() => app.close());
+  await app.listen(0, '127.0.0.1');
+  assert.deepEqual(await home('', '', await app.getUrl()), empty(401));
+});
+
+test('H02: a first visit lookup does not renew device access', async () => {
+  const [, device] = pair(await verifiedLogin());
+  now += 45 * day - 1;
+  const before = await home(device);
+  now++;
+  assert.deepEqual([before, await home(device), await lastUse()], [welcome(null), empty(401), issuedAt]);
+});
+
+test('H02: only a dated QR registration by the session member counts', async () => {
+  const a = await login(), user = await memberA();
+  provider.setSubject('member-b');
+  const b = await login();
+  assert.equal(await claim(a), 201);
+  const own = await home(a);
+  await db.query('UPDATE sticker_claims SET owner_user_id = NULL');
+  const legacy = await home(a);
+  const invalid = [];
+  for (const time of [null, '-infinity', new Date(now + 1)]) {
+    await db.query('UPDATE sticker_claims SET owner_user_id = $1, registered_at = $2', [user, time]);
+    invalid.push(await home(a));
+  }
+  now++;
+  assert.deepEqual([own, legacy, ...invalid, await home(b, user), await home(a)],
+    [welcome(options.gym), ...Array(5).fill(welcome(null)), welcome(options.gym)]);
+});
+
+test('H02: latest own QR or NFC visit wins without a print confirmation', async t => {
+  const { post, touch } = await stationTrial(t), cookie = await member(), user = await memberA();
+  await db.query(`INSERT INTO sticker_claims (gym_id, registered_on, registered_at, code, owner, owner_user_id)
+    SELECT id, '2026-11-25', $1, $2, $3::text, $3::uuid FROM gyms WHERE slug = $4`,
+    [new Date(now), codeA, user, otherGym]);
+  const qr = await home(cookie);
+  assert.deepEqual(await post(cookie, touch()), empty(201));
+  const issued = await home(cookie);
+  provider.setSubject('member-b');
+  const stranger = await home(await member(), user);
+  await db.query('UPDATE sticker_claims SET registered_at = $1', [new Date(++now)]);
+  assert.deepEqual([qr, issued, stranger, await home(cookie)],
+    [welcome(otherGym), welcome(options.gym), welcome(null), welcome(otherGym)]);
+  await ledger(1, 1, 1);
+});
+
+for (const table of ['sticker_claims', 'sticker_issuances', 'clips']) {
+  test('H02: failure reading ' + table + ' is not an empty home', async () => {
+    const cookie = await login();
+    assert.equal(await claim(cookie), 201);
+    await db.query('ALTER TABLE ' + table + ' RENAME TO unavailable');
+    try { assert.deepEqual(await home(cookie), empty(500)); }
+    finally { await db.query('ALTER TABLE unavailable RENAME TO ' + table); }
+  });
+}
+
+test('H02: a past NFC issuance still counts after it ends, a future one does not', async t => {
+  const { post, touch } = await stationTrial(t), cookie = await member();
+  assert.deepEqual(await post(cookie, touch()), empty(201));
+  now--;
+  const future = await home(cookie);
+  now += day;
+  await db.query('UPDATE sticker_issuances SET ended_at = $1', [new Date(now)]);
+  assert.deepEqual([future, await home(cookie)], [welcome(null), welcome(options.gym)]);
+});
+
+test('H02: no visit and another member cannot expose even a thumbnail', async () => {
+  const a = await login(), user = await memberA();
+  const { clip, part } = memberClips(db, user, stored);
+  await clip('own');
+  await part('own', 'thumbnail', new Date(now));
+  const first = await home(a);
+  assert.equal(await claim(a), 201);
+  provider.setSubject('member-b');
+  const b = await login();
+  assert.equal(await claim(b, codeB), 201);
+  assert.deepEqual([first, await home(a), await home(b, user)],
+    [welcome(null), welcome(options.gym, { id: 'own', status: 'preparing' }), welcome(options.gym)]);
+});
+
+test('H02: newest two visible cards expose only id and status across gyms and days', async () => {
+  const cookie = await login();
+  assert.equal(await claim(cookie), 201);
+  const { clip, part, captured } = memberClips(db, await memberA(), stored);
+  for (const [i, id] of ['old', 'second', 'first', 'stale', 'invalid', 'blocked', 'unknown'].entries()) {
+    const reason = id === 'blocked' ? 'key_conflict' : id === 'unknown' ? 'unattributed' : null;
+    await clip(id, reason, captured + i, otherGym);
+    await part(id, 'thumbnail', new Date(id === 'stale' ? stored : now));
+    if (id === 'second') await part(id, 'original');
+    if (id === 'invalid') await part(id, 'original', '-infinity');
+  }
+  assert.deepEqual(await home(cookie), welcome(options.gym,
+    { id: 'first', status: 'preparing' }, { id: 'second', status: 'ready' }));
+});
+
+for (const status of ['preparing', 'ready']) {
+  test('H02: strict expiry for ' + status + ' keeps the visit', async () => {
+    const cookie = await login();
+    assert.equal(await claim(cookie), 201);
+    const { clip, part } = memberClips(db, await memberA(), stored);
+    await clip('edge');
+    await part('edge', 'thumbnail', new Date(now));
+    if (status === 'ready') await part('edge', 'original');
+    now = (status === 'ready' ? expiresAt : issuedAt + 3_600_000) - 1;
+    const before = await home(cookie);
+    now++;
+    const exact = await home(cookie);
+    now++;
+    assert.deepEqual([before, exact, await home(cookie)],
+      [welcome(options.gym, { id: 'edge', status }), welcome(options.gym), welcome(options.gym)]);
+  });
+}
