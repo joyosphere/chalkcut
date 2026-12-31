@@ -119,7 +119,7 @@ bool station_usb_ready(void (*restart)(void)) {
         return false;
     }
     usb_transfer_t *out = station_port.out;
-    if (io.answered || io.input == IN_WAIT || out->status != USB_TRANSFER_STATUS_COMPLETED ||
+    if (io.input == IN_WAIT || out->status != USB_TRANSFER_STATUS_COMPLETED ||
         out->actual_num_bytes != 3) return false;
     StationPacket packet;
     if (!read_packet(INT64_MAX, &packet) || !io.answered || io.reply != OBS_HS_CLEAN) return false;

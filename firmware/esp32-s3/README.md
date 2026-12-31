@@ -628,7 +628,7 @@ node --input-type=module -e '
 
 [시험 앱](main/station_trial.h)은 버튼 입력 없이 USB 호스트를 열고 `waiting for printer`를 한 번 기록한다. ZD421이 연결되면 [상태 조회](main/station_usb.c)로 `~HS`를 보내고 5초 간격으로 확인한다. [Zebra 문서](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hs.html)에 따르면 용지 소진이나 헤드 열림 등으로 응답이 없을 수 있다. 무응답, 오류, 잔여 작업이 계속되는 동안 재부팅하거나 서버에 작업을 요청하거나 라벨을 보내지 않는다.
 
-오류와 잔여 작업이 없는 응답을 받으면 `printer ready`를 한 번 기록한다. 앞선 수신이 끝나기 전에 다시 조회했거나 응답 뒤에 바이트가 남았다면 정상 응답을 받은 시점에 재시작해 출처 기록을 초기화하고 다시 확인한다. 그래야 복구 직후 첫 작업의 `^HV`와 후속 `~HS`도 새로 대조할 수 있다.
+오류나 잔여 작업이 있다는 응답을 받아도 다음 조회까지 계속 수신한다. 이전 라벨의 `^HV`가 늦게 도착할 수 있기 때문이다. 앞선 수신이 끝나기 전에 다시 조회했거나 응답 뒤에 바이트가 남았다면 정상 응답을 받은 시점에 보드를 한 번 재시작해 출처 기록을 초기화한다. 새 조회에서 오류와 잔여 작업이 없으면 `printer ready`를 한 번 기록한다. 그래야 복구 직후 첫 작업의 `^HV`와 후속 `~HS`도 새로 대조할 수 있다.
 
 ### 입력 모듈 호스트 시험
 
@@ -696,7 +696,7 @@ for mode in plain sanitized; do
     main/station_attempt.c main/station_cycle.c main/station_dispatch.c main/station_reply.c \
     main/station_label.c main/station_raster.c main/station_observation.c main/station_job.c \
     "$out/nvs.o" -o "$out/trial"
-  for t in boot clean duplicate silence error pending refused unknown disconnect retry loss storage; do
+  for t in boot clean duplicate silence error pending late refused unknown disconnect retry loss storage; do
     "$out/trial" "$t"
   done
 done

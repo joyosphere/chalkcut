@@ -135,8 +135,17 @@ int main(int argc, char **argv) {
             assert(!cycles && !printed && !restarts && queries == i && waits == 1 && !ready);
         }
     }
+    if (!strcmp(scenario, "late")) {
+        answer = HS("1","0"); tick();
+        bytes = "JOB[01a2b378-bb04-7072-91df-cfcf6d1aa32b]\r\n"; tick();
+        assert(!*bytes && !cycles && !restarts && queries == 1);
+        us += STATION_POLL_US;
+    }
     answer = CLEAN; tick();
-    if (!strcmp(scenario, "silence")) { assert(restarts == 1 && !cycles); reboot(); tick(); }
+    if (!strcmp(scenario, "silence") || !strcmp(scenario, "error") ||
+        !strcmp(scenario, "pending") || !strcmp(scenario, "late")) {
+        assert(restarts == 1 && !cycles); reboot(); tick();
+    }
     if (!strcmp(scenario, "clean")) assert(ready == 1 && printed == STATION_LABEL_SIZE && queries == 2);
     if (!strcmp(scenario, "duplicate")) {
         reboot(); tick();
