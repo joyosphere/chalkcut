@@ -16,7 +16,7 @@ static unsigned clicks;
 static void level(bool down, int64_t duration) {
     while (duration > 0) {
         clicks += station_boot_sample(&button, down, now);
-        int64_t step_us = duration > 20000 ? 20000 : duration;
+        int64_t step_us = duration <= 20000 ? duration : duration < 30000 ? duration / 2 : 20000;
         now += step_us;
         duration -= step_us;
     }
@@ -33,7 +33,7 @@ static bool confirmed(void) { return clicks == 1 && station_boot_confirmed(&butt
 static void click(int64_t released, int64_t pressed) {
     level(false, released);
     level(true, pressed);
-    level(false, 20000);
+    level(false, 70000);
 }
 
 static void boot(void) {
@@ -49,7 +49,7 @@ static void boot(void) {
     CHECK(release_only, pending());
     level(true, 20000);
     CHECK(single_noise, pending());
-    level(false, 20000);
+    level(false, 70000);
     CHECK(noise_end, pending());
     reset();
     click(200000, 50000);
@@ -63,7 +63,7 @@ static void boot(void) {
     reset();
     click(200000, 2500000);
     CHECK(long_press, pending());
-    click(160000, 120000);
+    click(110000, 120000);
     CHECK(rearm_release, pending());
     click(200000, 120000);
     CHECK(rearmed, confirmed());
@@ -79,14 +79,55 @@ static void boot(void) {
     level(false, 200000);
     level(true, 120000);
     now += 30001;
-    level(false, 20000);
+    level(false, 70000);
     CHECK(press_gap, pending());
+    reset();
+    level(false, 200000);
+    level(true, 1000000);
+    level(false, 20000);
+    CHECK(held_glitch, pending());
+    level(true, 4980000);
+    level(false, 70000);
+    CHECK(six_seconds, pending());
+    reset();
+    level(false, 200000);
+    level(true, 150000);
+    level(false, 30000);
+    level(true, 120000);
+    level(false, 70000);
+    CHECK(interrupted_release, pending());
+    reset();
+    level(false, 200000);
+    level(true, 1900000);
+    now += 40000;
+    level(true, 1900000);
+    level(false, 70000);
+    CHECK(gap_inside_press, pending());
+    reset();
+    level(false, 200000);
+    level(true, 1500000);
+    now -= 1500000;
+    level(true, 1500000);
+    level(false, 70000);
+    CHECK(backwards, pending());
+    reset();
+    level(false, 200000);
+    level(true, 120000);
+    level(false, 49000);
+    level(false, 10000);
+    CHECK(release_49, pending());
     reset();
     level(false, 200000);
     level(true, 100000);
     CHECK(still_down, pending());
+    level(false, 50000);
+    CHECK(before_settle, pending());
+    bool edge = station_boot_sample(&button, false, now);
+    clicks += edge;
+    now += 10000;
+    CHECK(new_press, edge && confirmed());
     level(false, 20000);
-    CHECK(new_press, confirmed());
+    CHECK(once_only, confirmed());
     click(200000, 120000);
     CHECK(second_press, confirmed());
     reset();
