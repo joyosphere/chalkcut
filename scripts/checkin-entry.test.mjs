@@ -48,7 +48,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
   })
 
   for (const [path, width, height, order] of [
-    ['/', 800, 1280, ['photo-0', 'photo-1', 'photo-2', 'photo-3']],
+    ['/?entrance=qr', 800, 1280, ['photo-0', 'photo-1', 'photo-2', 'photo-3']],
     [checkin, 390, 844, ['rear/action-3', 'gestures/shot-2', 'rear/action-0', 'gestures/shot-3',
       'rear/action-1', 'gestures/shot-4', 'rear/action-2']],
   ]) {
@@ -105,7 +105,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     const browser = await browserType.launch()
     t.after(() => browser.close())
     const page = await browser.newPage({ viewport: { width: 800, height: 1280 } })
-    await page.goto(origin)
+    await page.goto(origin + '/?entrance=qr')
     const qr = page.getByRole('img', { name: 'Check-in QR for The Climb Seongsu' })
     assert.equal(await qr.count(), 1)
     assert.equal(await readEntranceQr(qr), `https://chalkcut.ddev.kim${checkin}`)

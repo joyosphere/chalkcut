@@ -1343,7 +1343,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
 
   test(`${engine} C9b: public entrance has no account controls`, async t => {
     const page = await pageFor(t)
-    await page.goto(new URL('/', page.url()).href)
+    await page.goto(new URL('/?entrance=qr', page.url()).href)
     await page.getByRole('button', { name: 'View clips' }).click()
     assert.deepEqual(await page.getByRole('button').allTextContents(), ['Back to check-in'])
   })
@@ -1472,6 +1472,96 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       return { hold() { seen = get?.call(document) }, arrive() { seen = undefined } }
     })
     return { hold: () => view.evaluate(v => v.hold()), arrive: () => view.evaluate(v => v.arrive()) }
+  }
+
+  for (const mode of ['new tab', 'reload', 'restore', 'late cookie', 'second sign-out', 'hidden completion', 'hidden second sign-out']) {
+    test(`${engine}: home masks a real pending sign-out on ${mode}`, async t => {
+      const page = await pageFor(t)
+      let release!: () => void
+      const logout = new Promise<void>(resolve => { release = resolve })
+      t.after(release)
+      let signedIn = true, reads = 0
+      await page.route('**/api/session/logout', async route => {
+        await logout
+        signedIn = false
+        await route.fulfill({ status: 204 })
+      })
+      const start = async () => {
+        await Promise.all([page.waitForRequest('**/api/session/logout'), page.getByRole('button', signOut).click()])
+      }
+      if (mode === 'new tab') await start()
+      const tab = await page.context().newPage()
+      await tab.route('**/api/session', route => route.fulfill(signedIn ? { status: 204 } : { status: 401, headers: { 'X-Sign-In': 'enabled' } }))
+      await tab.route('**/api/home', route => {
+        reads++
+        return route.fulfill({ json: { lastGym: 'theclimb-seongsu', previews: [{ id: 'mine', status: 'ready' }] } })
+      })
+      await tab.goto(new URL('/', page.url()).href)
+      if (mode !== 'new tab') {
+        await tab.locator('strong').waitFor()
+        if (mode === 'second sign-out') {
+          await page.route('**/api/session/logout', route => { signedIn = false; return route.fulfill({ status: 204 }) }, { times: 1 })
+          await start()
+          await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+          signedIn = true
+          await tab.evaluate(() => { dispatchEvent(new Event('blur')); dispatchEvent(new Event('focus')) })
+          await tab.locator('strong').waitFor()
+          await tab.evaluate(() => dispatchEvent(new Event('blur')))
+        }
+        reads = 0
+        if (mode === 'restore') {
+          await tab.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })))
+        }
+        if (mode === 'restore' || mode === 'second sign-out') await page.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {} })
+        if (mode === 'late cookie') await (await lateCookies(tab)).hold()
+        await start()
+        if (mode === 'second sign-out') await tab.evaluate(() => dispatchEvent(new Event('focus')))
+        if (mode === 'reload') await tab.reload()
+        if (mode === 'late cookie' || mode.startsWith('hidden')) await tab.locator('strong').waitFor({ state: 'hidden', timeout: 3000 })
+        if (mode === 'restore') await tab.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+      }
+      await tab.getByRole('link', { name: 'View clips' }).waitFor({ timeout: 3000 })
+      await tab.getByRole('status').waitFor({ state: 'hidden' })
+      assert.deepEqual([reads, await tab.locator('strong, img[src*="/api/"]').count()], [0, 0])
+      if (mode.startsWith('hidden')) {
+        const hide = (hidden: boolean) => tab.evaluate(hidden => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+          document.dispatchEvent(new Event('visibilitychange'))
+        }, hidden)
+        await hide(true)
+        const cookies = await lateCookies(tab)
+        await cookies.hold()
+        assert.match(await tab.evaluate(() => document.cookie), /chalkcut-home-sign-out=1/)
+        const observer = await tab.evaluateHandle(() => {
+          const state = { done: false }
+          const channel = new BroadcastChannel('chalkcut-sign-out')
+          channel.onmessage = () => { channel.close(); state.done = true }
+          return state
+        })
+        release()
+        await tab.waitForFunction(o => o.done, observer, { timeout: 3000 })
+        if (mode === 'hidden second sign-out') {
+          await cookies.arrive()
+          signedIn = true
+          await page.route('**/api/session/logout', () => {})
+          await page.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {} })
+          await start()
+        }
+        await hide(false)
+        const button = tab.getByRole('button', login)
+        await button.or(tab.getByRole('link', { name: 'View clips' })).waitFor({ timeout: 3000 })
+        await tab.getByRole('status').waitFor({ state: 'hidden' })
+        assert.equal(await button.isVisible(), mode === 'hidden completion')
+        assert.deepEqual([reads, await tab.locator('strong, img[src*="/api/"]').count()], [0, 0])
+        return
+      }
+      release()
+      if (mode === 'restore' || mode === 'second sign-out') {
+        await page.getByText('Signing out…').waitFor({ state: 'hidden' })
+        await tab.reload()
+      }
+      await tab.getByRole('button', login).waitFor({ timeout: 3000 })
+    })
   }
 
   for (const late of ['never', 'when sign-out starts', 'when sign-out ends']) test(`${engine} C9b: another tab asks for no clips after sign-out and reaches login (cookie late ${late})`, async t => {

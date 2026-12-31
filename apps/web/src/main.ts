@@ -2,24 +2,38 @@ import { h, render } from 'preact'
 import { checkin, entryTheme } from '@chalkcut/ui/themes/checkin'
 import { panel } from './panel.css'
 import { checkinPath, Entrance, SessionEntry } from './features/entry'
+import { Home } from './features/home'
 import { StickerScan } from '../../checkin/src/features/sticker-registration/sticker-scan'
 import { page } from './features/entry.css'
 
 const clips = location.pathname === '/clips' || location.pathname === '/clips/'
-if (clips || location.pathname === checkinPath) {
+const home = location.pathname === '/' && new URLSearchParams(location.search).get('entrance') !== 'qr'
+if (home || clips || location.pathname === checkinPath) {
+  if (home) document.title = 'ChalkCut'
   if (clips) document.title = 'ChalkCut · Your clips'
   let away = false
+  let signingOut: boolean | undefined
+  function pendingLogout() {
+    try {
+      const marker = document.cookie.split('; ').includes('chalkcut-home-sign-out=1')
+      if (marker === signingOut) signingOut = undefined
+      return signingOut ?? marker
+    } catch { return true }
+  }
   let current: symbol | undefined
   function leave() {
     current = undefined
     render(null, document.body)
   }
   function enter() {
-    if (current || away || (clips && document.hidden)) return
+    if (current || away || ((clips || home) && document.hidden)) return
     const visit = Symbol()
     current = visit
     document.body.className = [checkin, entryTheme, page].join(' ')
-    render(h(SessionEntry, { openClips: clips ? async (retry: boolean) => {
+    if (home && pendingLogout()) return render(h(Home, { masked: true }), document.body)
+    // Only consume completion once a visible home can actually check its session.
+    signingOut = undefined
+    render(h(SessionEntry, { maskHome: home ? pendingLogout : undefined, openClips: clips ? async (retry: boolean) => {
       const { mountMemberLibrary } = await import('../../clip-library/src/features/library')
       if (current !== visit) return
       document.body.classList.remove(checkin, entryTheme, page)
@@ -28,9 +42,20 @@ if (clips || location.pathname === checkinPath) {
       if (retry && heading) { heading.tabIndex = -1; heading.focus() }
     } : undefined }), document.body)
   }
-  addEventListener('pagehide', () => { away = true; leave() })
+  addEventListener('pagehide', () => { away = true; signingOut = undefined; leave() })
   addEventListener('pageshow', event => { if (event.persisted) { away = false; enter() } })
-  if (clips) document.addEventListener('visibilitychange', () => document.hidden ? leave() : enter())
+  if (home) {
+    const tabs = new BroadcastChannel('chalkcut-sign-out')
+    tabs.onmessage = ({ data }) => {
+      if (away) return
+      leave()
+      signingOut = Boolean(typeof data === 'string' ? data : data?.to || data?.fallback)
+      enter()
+    }
+    addEventListener('blur', leave)
+    addEventListener('focus', enter)
+  }
+  if (clips || home) document.addEventListener('visibilitychange', () => document.hidden ? leave() : enter())
   enter()
 } else {
   document.body.classList.add(checkin, entryTheme, page)

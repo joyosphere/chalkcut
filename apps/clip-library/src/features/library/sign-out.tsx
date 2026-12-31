@@ -35,6 +35,8 @@ function publish(value: string | null) {
   heard = undefined
   try {
     document.cookie = `${key}=${value ?? '; Max-Age=0'}; Path=/clips; SameSite=Strict${secure}`
+    // A newly opened home missed the broadcast. Only the boolean flag leaves /clips.
+    document.cookie = `chalkcut-home-sign-out=${value ? '1' : '; Max-Age=0'}; Path=/; SameSite=Strict${secure}`
   } catch { /* Keep open documents masked even when cookie writes are blocked. */ }
   if (value && !intent()) fallback = value
   tabs.postMessage({ to: cookie(), fallback } satisfies Written)

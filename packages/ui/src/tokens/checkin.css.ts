@@ -36,6 +36,16 @@ const [entryTheme, entryContract] = createTheme({
     mark: `700 min(11vw,7svh,56px)/1.18 ${bodoni},serif`, top: '3%', right: '-5%', logoGap: 'clamp(30px,8svh,80px)',
     printer: 'url(/checkin/nfc-chalk.webp) left center/200% auto no-repeat',
   },
+  home: {
+    wall: '#0a0b09', safe: 'env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)',
+    body: `500 1.125rem/1.4 ${sans},sans-serif`, title: `550 max(2rem,16cqw)/.98 ${bodoni},serif`, tracking: '-.028em',
+    inset: '0 5.8%', titleMargin: '9% 5.8% 6%', alert: '5%', googleMargin: '9% 5.8%', padding: '16px 10px', gap: '10px',
+    crop: '56% 44% 23% 77% / 65% 27% 73% 35%', photo: 'url(/checkin/frames/rear/action-3.webp) center 42%/cover',
+    visit: '6% 5.8% 0', gymMargin: '2% 5.8% 5%', last: `500 .8rem ${mono},monospace`, gym: `700 1.15rem ${syne},sans-serif`,
+    gridGap: '2px', badge: '4px 6px', status: `600 .85rem ${mono},monospace`,
+    clipsMargin: '4% 5.8% 9%', clips: `700 1.25rem/1.4 ${sans},sans-serif`,
+    google: `700 1.125rem/1.4 ${sans},sans-serif`,
+  },
   notice: {
     column, inset: `26px ${gutter} max(26px,env(safe-area-inset-bottom))`, scroll: '8px',
     wall: 'linear-gradient(90deg,#121310a6,transparent), radial-gradient(circle,#030403 1.5px,#31332c 2px 3px,transparent 3.4px) 10px 12px / 46px 46px #121310',
