@@ -31,7 +31,9 @@ if (home || clips || location.pathname === checkinPath) {
     current = visit
     document.body.className = [checkin, entryTheme, page].join(' ')
     if (home && pendingLogout()) return render(h(Home, { masked: true }), document.body)
-    render(h(SessionEntry, { home, openClips: clips ? async (retry: boolean) => {
+    // Only consume completion once a visible home can actually check its session.
+    signingOut = undefined
+    render(h(SessionEntry, { maskHome: home ? pendingLogout : undefined, openClips: clips ? async (retry: boolean) => {
       const { mountMemberLibrary } = await import('../../clip-library/src/features/library')
       if (current !== visit) return
       document.body.classList.remove(checkin, entryTheme, page)
@@ -49,8 +51,6 @@ if (home || clips || location.pathname === checkinPath) {
       leave()
       signingOut = Boolean(typeof data === 'string' ? data : data?.to || data?.fallback)
       enter()
-      // A completion only overrides a late cookie now, never a new sign-out on the next focus.
-      if (signingOut === false) signingOut = undefined
     }
     addEventListener('blur', leave)
     addEventListener('focus', enter)

@@ -1474,7 +1474,7 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     return { hold: () => view.evaluate(v => v.hold()), arrive: () => view.evaluate(v => v.arrive()) }
   }
 
-  for (const mode of ['new tab', 'reload', 'restore', 'late cookie', 'second sign-out']) {
+  for (const mode of ['new tab', 'reload', 'restore', 'late cookie', 'second sign-out', 'hidden completion', 'hidden second sign-out']) {
     test(`${engine}: home masks a real pending sign-out on ${mode}`, async t => {
       const page = await pageFor(t)
       let release!: () => void
@@ -1517,12 +1517,44 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
         await start()
         if (mode === 'second sign-out') await tab.evaluate(() => dispatchEvent(new Event('focus')))
         if (mode === 'reload') await tab.reload()
-        if (mode === 'late cookie') await tab.locator('strong').waitFor({ state: 'hidden', timeout: 3000 })
+        if (mode === 'late cookie' || mode.startsWith('hidden')) await tab.locator('strong').waitFor({ state: 'hidden', timeout: 3000 })
         if (mode === 'restore') await tab.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
       }
       await tab.getByRole('link', { name: 'View clips' }).waitFor({ timeout: 3000 })
       await tab.getByRole('status').waitFor({ state: 'hidden' })
       assert.deepEqual([reads, await tab.locator('strong, img[src*="/api/"]').count()], [0, 0])
+      if (mode.startsWith('hidden')) {
+        const hide = (hidden: boolean) => tab.evaluate(hidden => {
+          Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+          document.dispatchEvent(new Event('visibilitychange'))
+        }, hidden)
+        await hide(true)
+        const cookies = await lateCookies(tab)
+        await cookies.hold()
+        assert.match(await tab.evaluate(() => document.cookie), /chalkcut-home-sign-out=1/)
+        const observer = await tab.evaluateHandle(() => {
+          const state = { done: false }
+          const channel = new BroadcastChannel('chalkcut-sign-out')
+          channel.onmessage = () => { channel.close(); state.done = true }
+          return state
+        })
+        release()
+        await tab.waitForFunction(o => o.done, observer, { timeout: 3000 })
+        if (mode === 'hidden second sign-out') {
+          await cookies.arrive()
+          signedIn = true
+          await page.route('**/api/session/logout', () => {})
+          await page.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {} })
+          await start()
+        }
+        await hide(false)
+        const button = tab.getByRole('button', login)
+        await button.or(tab.getByRole('link', { name: 'View clips' })).waitFor({ timeout: 3000 })
+        await tab.getByRole('status').waitFor({ state: 'hidden' })
+        assert.equal(await button.isVisible(), mode === 'hidden completion')
+        assert.deepEqual([reads, await tab.locator('strong, img[src*="/api/"]').count()], [0, 0])
+        return
+      }
       release()
       if (mode === 'restore' || mode === 'second sign-out') {
         await page.getByText('Signing out…').waitFor({ state: 'hidden' })
