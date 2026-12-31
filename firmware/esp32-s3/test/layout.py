@@ -38,7 +38,10 @@ class Common:
 class Station:
     def test_inputs(self):
         app = (build / args["flash_files"]["0x110000"]).read_bytes()
-        self.assertTrue(b"-----BEGIN CERTIFICATE-----" in app)
+        cache = (build / "CMakeCache.txt").read_text().splitlines()
+        source = next(line.split("=", 1)[1] for line in cache if line.startswith("STATION_CA:"))
+        pem = subprocess.check_output(["openssl", "x509", "-in", source])
+        self.assertTrue(pem + b"\0" in app)
         self.assertTrue(b"trial-6x6" in app)
         self.assertFalse(b"01a2b378-bb04-7072-91df-cfcf6d1aa32c" in app)
 

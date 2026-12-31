@@ -3,8 +3,8 @@
 #include "station_serial.h"
 
 static unsigned opens, reads, cycles;
-static bool held;
-static bool connected(void) { return true; }
+static bool held, online = true;
+static bool connected(void) { return online; }
 static void open_host(void) { opens++; }
 static bool read_byte(uint8_t *b) { *b = "AB"[reads++]; return true; }
 bool station_provision_read(StationSettings *s) {
@@ -42,6 +42,10 @@ int main(int argc, char **argv) {
     step(&io); step(&io);
     assert(!loop.started && !cycles && !opens);
     for (int ms = 0; ms <= 500; ms += 10) sample(ms >= 200 && ms < 300, ms * 1000);
+    online = false;
+    step(&io); step(&io);
+    assert(!loop.started && !cycles);
+    online = true;
     step(&io); step(&io);
     if (held || !strcmp(argv[1], "storage")) assert(loop.stopped && !cycles && !opens);
     else assert(opens == 1 && cycles == 1);

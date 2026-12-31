@@ -718,13 +718,13 @@ sh test/station_build.sh "$cert" "$list"
 ```
 
 - CMake는 구성할 때마다 빌드 디렉터리에 새 하위 디렉터리를 만든다. OpenSSL이 읽은 인증서만 [문자열로 포함](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/build-system.html#embedding-binary-data)한다. 무늬 생성기는 새 경로에만 헤더를 쓴다. 필수 입력이 없거나 해석에 실패하면 해당 `-D` 인자를 안내하고 중단한다. [빌드 검사](test/station_build.sh)는 누락 3건, 잘못된 목록과 서버 이름, 입력 파일 보존을 확인한다.
-- 합성 회원 두 명과 재발급용 한 건에 쓸 무늬 3개, 하루짜리 RSA 2048비트 시험 인증서로 757,168바이트였다. 1,048,576바이트 파티션에 291,408바이트가 남았다. 무늬 4개는 757,216바이트로 48바이트 늘었다. 실제 인증서와 목록으로 다시 검사한다.
+- 합성 회원 두 명과 재발급용 한 건에 쓸 무늬 3개, 하루짜리 RSA 2048비트 시험 인증서로 757,168바이트였다. 1,048,576바이트 파티션에 291,408바이트가 남았다. 무늬 4개는 757,216바이트로 48바이트 늘었다. 실제 인증서와 목록으로 다시 검사한다. 배치 검사는 빌드 설정의 `STATION_CA` 경로에서 인증서를 다시 읽어 OpenSSL로 변환한 PEM 전체와 끝의 NUL이 앱에 연속해 있는지 확인한다. 검사할 때까지 원본 파일을 그대로 둔다.
 - [시험 앱 설정](sdkconfig.station)에서 [Wi-Fi 디버그 출력](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/kconfig-reference.html#config-esp-wifi-debug-print)은 `CONFIG_ESP_WIFI_DEBUG_PRINT=n`으로 끈다. 접속 값과 요청 내용이 진단 메시지에 남지 않도록 [로그 수준](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/log.html)은 `CONFIG_LOG_DEFAULT_LEVEL_NONE=y`로 정했다. Wi-Fi와 TLS 모두 기본·최대 수준은 0이다. 네트워크 모듈은 설정 전달 전에도 Wi-Fi 태그가 꺼졌는지 확인한다. 앱은 실행 함수의 응답 한 줄에 LF만 붙인다.
 
 ### 설정과 시작 순서
 
 1. 앱은 [NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)를 지우지 않고 초기화한다. 초기화 실패 시 시작하지 않는다. 실행 태스크는 버튼 확인 전부터 시리얼 입력을 받고, 첫 실행과 인수 직전에 같은 장치의 영속 보류를 확인한다.
-2. 장비 담당자는 입력 표시와 저장을 끄고 [설정 명령](#스테이션-접속-설정과-토큰-관리)을 `ssid`, `pass`, `host`(인증서와 맞는 이름과 포트), `token`(스테이션별 임의 32바이트를 소문자 16진수 64자로 변환) 순서로 직접 입력한다. 한 줄씩 LF로 끝내고 `ok`를 기다린다. `status`가 `set,set,set,set`인지 확인한다. 서버에는 토큰 해시만 등록한다. 저장 실패 시 이전 값이 읽혀도 이번 부팅에는 조회하지 않는다. 자격 폐기와 재설정을 확인한 뒤 재부팅한다.
+2. 장비 담당자는 기존 연결을 유지한다. 새로 열어야 하면 `port`에 확인한 UART0 포트, `dir`에 이 앱의 빌드 디렉터리를 지정한다. 빈 포트만 `python "$IDF_PATH/tools/idf_monitor.py" --no-reset --eol LF -b 9600 -p "$port" "$dir/chalkcut_station.elf"`로 연다. [자동 리셋을 끄고](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/tools/idf-monitor.html#target-reset-on-connection) 줄 끝을 LF로 지정한다. 설치된 `esp-idf-monitor` 1.11.0은 ESP32-S3에서 기본으로 CR을 보내며 `idf.py monitor`에는 줄 끝을 바꾸는 옵션이 없다. 입력 표시와 저장을 끄고 [설정 명령](#스테이션-접속-설정과-토큰-관리)을 `ssid`, `pass`, `host`(인증서와 맞는 이름과 포트), `token`(스테이션별 임의 32바이트를 소문자 16진수 64자로 변환) 순서로 직접 입력한다. 한 줄씩 LF로 끝내고 `ok`를 기다린다. `status`가 `set,set,set,set`인지 확인한다. 서버에는 토큰 해시만 등록한다. 저장 실패 시 이전 값이 읽혀도 이번 부팅에는 조회하지 않는다. 자격 폐기와 재설정을 확인한 뒤 재부팅한다.
 3. 담당자가 프린터에 남은 작업과 응답, 용지 상태를 확인한 뒤 [BOOT을 한 번 누른다](#부팅마다-프린터-확인). [GPIO0](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/gpio.html)을 [단조 시계](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/esp_timer.html) 기준 15ms 간격으로 읽도록 했다. 200ms 이상 놓고 100ms~2초 누른 뒤 50ms 이상 놓는다. 보류 중에는 버튼을 눌러도 재개하지 않는다.
 4. 확인 후 [USB Host](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html)를 시작한다. 실행 태스크 하나가 ZD421에 별도의 OUT 256바이트와 IN 한 패킷을 한 번만 연결하고 분리 통지를 처리한다. 확인과 연결 전에는 `settings`가 거짓을 반환한다. 설정이 갖춰지면 Wi-Fi를 한 번 시작하고 이번 부팅의 시각 동기화와 주소 확보를 기다린다. 전용 버퍼, 저장한 서버 주소, 인증서와 무늬 목록을 작업마다 같은 어댑터에 전달한다. 인수·인쇄·보고를 재시도하지 않는다.
 
@@ -732,7 +732,7 @@ sh test/station_build.sh "$cert" "$list"
 
 ### 시험 앱 호스트 검사
 
-아래 명령을 일반 설정과 ASan·UBSan 설정에서 실행한다. [호스트 대역](test/station_trial.c)은 연결된 프린터가 있다고 가정하고 버튼 확인 전의 시작과 작업 호출, 거절된 바이트 순서, 유실, 저장 실패와 영속 보류를 검사한다. GPIO, UART 드라이버, USB 할당, Wi-Fi와 TLS의 실제 동작은 빌드로 확인할 수 없다.
+아래 명령을 일반 설정과 ASan·UBSan 설정에서 실행한다. [호스트 대역](test/station_trial.c)은 버튼 확인 전과 확인 후 프린터 연결 전의 시작과 작업 호출 차단, 거절된 바이트 순서, 유실, 저장 실패와 영속 보류를 검사한다. GPIO, UART 드라이버, USB 할당, Wi-Fi와 TLS의 실제 동작은 빌드로 확인할 수 없다.
 
 ```sh
 set -e
