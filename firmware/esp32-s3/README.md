@@ -335,16 +335,17 @@ xtensa-esp32s3-elf-gcc -std=c11 -Wall -Wextra -Werror -Os -Imain -I"$out" -c mai
 
 ## 스테이션의 네트워크 준비 판정
 
-앱에 아직 연결하지 않은 독립 모듈이다. 설치 설정을 읽는 쪽에서 `StationNetConfig`에 NUL로 끝나는 네트워크 이름(1~32바이트), 암호(최대 64바이트), 시각 서버 이름을 넣고 일반 태스크에서 `station_net_start`를 한 번 호출한다. 이름과 암호는 호출이 끝나면 호출자가 지운다. [SNTP 구현](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_netif/lwip/esp_netif_sntp.c)이 시각 서버 문자열의 주소를 넘기므로 이 문자열은 부팅 내내 유지한다. 모듈이 기본 이벤트 루프, 단일 Wi-Fi STA와 SNTP를 소유한다. 다른 곳에서 중복 초기화하거나 로그 수준을 되돌리지 않는다.
+[스테이션 격리 시험 앱](#스테이션-격리-시험-앱)이 `StationNetConfig`에 NUL로 끝나는 네트워크 이름(1~32바이트), 암호(최대 64바이트), 시각 서버 이름을 넣고 일반 태스크에서 `station_net_start`를 한 번 호출한다. 이름과 암호는 호출이 끝나면 호출자가 지운다. [SNTP 구현](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_netif/lwip/esp_netif_sntp.c)이 시각 서버 문자열의 주소를 넘기므로 이 문자열은 부팅 내내 유지한다. 모듈이 기본 이벤트 루프, 단일 Wi-Fi STA와 SNTP를 소유한다. 다른 곳에서 중복 초기화하거나 로그 수준을 되돌리지 않는다.
 
 - `ESP_OK`는 첫 연결 요청까지 접수했다는 뜻이다. 초기화 도중 실패하면 오류를 그대로 반환하고 준비 상태를 허용하지 않는다. 부분 초기화한 자원은 재부팅으로 정리한다. 유효한 설정으로 두 번째 시작을 시도하면 `ESP_ERR_INVALID_STATE`를 반환한다.
 - 일반 태스크에서 `station_claim`과 `station_report`를 **각각 호출하기 직전**에 `station_net_ready()`를 다시 확인한다. 거짓이면 요청을 보내지 않는다. 참이어도 직후 연결이 끊어질 수 있으므로 요청 오류는 기존 계약대로 처리한다. 이 모듈은 작업 수신, 보고, 출력 함수를 호출하지 않는다.
 - [Wi-Fi 이벤트](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/wifi.html)에서 연결과 IPv4 획득을 확인한다. 연결 해제, STA 중단 또는 주소 상실 통지를 받으면 즉시 준비를 해제한다. 주소 상실 통지가 늦을 수 있어(기본 120초) [TCP/IP 태스크](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/network/esp_netif_programming.html)에서 인터페이스가 활성 상태이고 현재 주소가 0이 아닌지도 조회한다. 연결이 끊기면 5초 뒤 재접속을 시도하고 드라이버가 요청을 거부해도 5초 뒤 다시 시도한다.
+- IPv4 주소를 받으면 [SNTP를 시작](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/network/esp_netif_programming.html#sntp-service)한다. [임의 시작 지연](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/kconfig-reference.html#config-lwip-sntp-startup-delay)을 끄고 첫 동기화까지 [타이머](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/esp_timer.html)로 5초마다 다시 시작한다. 주소를 잃으면 재시도를 멈추고 새 주소를 받으면 바로 시도한다. 첫 동기화 뒤에는 SDK의 기본 주기를 따른다.
 - [시스템 시계와 SNTP](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/system_time.html)에 따르면 RTC는 재시작 뒤에도 값이 남을 수 있다. 이번 부팅에서 즉시 보정 방식의 SNTP 동기화 콜백을 한 번 받아야 한다. 연결이 끊겨도 시스템 시계는 계속 가고 SNTP가 주기적으로 시각을 맞추므로(기본 1시간) 같은 부팅에서 연결과 주소를 되찾으면 다음 보정까지 기다리지 않는다. 일반 SNTP는 서버를 인증하지 않는다. 신뢰하는 격리망과 시각 서버를 전제로 하며 HTTPS 인증서와 날짜 검사는 계속 수행한다.
 
 ### 통합할 때 필요한 빌드 설정
 
-기존 세 앱의 빌드 목록과 공통 기본값은 그대로 둔다. 새 앱에서만 `station_net.c`를 소스에 추가한다. `MINIMAL_BUILD ON`에서 직접 필요한 `PRIV_REQUIRES`는 `esp_wifi esp_event esp_netif esp_timer`다. 응답 앱에는 이미 `esp_timer`가 있다. `log`는 공통 구성 요소다. ESP-IDF v5.5.7의 기본 STA·IPv4 DHCP 클라이언트와 SNTP 서버 한 개를 사용한다.
+스테이션 앱에서만 `station_net.c`를 소스에 추가한다. `MINIMAL_BUILD ON`에서 직접 필요한 `PRIV_REQUIRES`는 `esp_wifi esp_event esp_netif esp_timer`다. 응답 앱에는 이미 `esp_timer`가 있다. `log`는 공통 구성 요소다. ESP-IDF v5.5.7의 기본 STA·IPv4 DHCP 클라이언트와 SNTP 서버 한 개를 사용한다.
 
 - [Wi-Fi 설정](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/Kconfig)에서 `CONFIG_ESP_WIFI_NVS_ENABLED=n`을 적용하고 드라이버에는 [WIFI_STORAGE_RAM](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/network/esp_wifi.html)을 지정한다. [무선 보정](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/RF_calibration.html)은 `CONFIG_ESP_PHY_CALIBRATION_AND_DATA_STORAGE=n`으로 전체 보정을 선택한다. 두 저장 옵션 중 하나라도 켜면 컴파일을 중단한다. 이 설정에서 Wi-Fi 설정과 보정값이 쓰는 NVS 공간은 설계상 0바이트다. 24 KiB는 토큰과 시도 기록에 남겨 둔다. 실기기 쓰기량은 측정하지 않았다.
 - `CONFIG_LOG_DYNAMIC_LEVEL_CONTROL=y`, `CONFIG_WPA_DEBUG_PRINT=n`과 기존 `CONFIG_MBEDTLS_HAVE_TIME_DATE=y`를 유지한다. [드라이버의 로그 태그](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/src/wifi_init.c)를 설정 입력 전에 끄고 적용 여부를 확인한다. 모듈은 연결 해제 상태만 기록한다.
@@ -357,10 +358,11 @@ xtensa-esp32s3-elf-gcc -std=c11 -Wall -Wextra -Werror -Os -Imain -I"$out" -c mai
 ```sh
 set -e
 out=$(mktemp -d)
+grep -qx CONFIG_LWIP_SNTP_STARTUP_DELAY=n sdkconfig.station
 cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/net main/station_net.c test/net/host.c -o "$out/net"
 cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain -Itest/net main/station_net.c test/net/host.c -o "$out/sanitized"
 for exe in "$out/net" "$out/sanitized"; do
-  for t in cold invalid failure once early_sync no_sync ready live lost logs reconnect; do
+  for t in cold invalid failure once before_ip at_ip clock_retry clock_reconnect early_sync no_sync ready live lost logs reconnect; do
     "$exe" "$t"
   done
 done
@@ -626,7 +628,9 @@ cat "$hash_file" - | node --input-type=module -e '
 
 ### 부팅마다 프린터 확인
 
-[시험 앱](main/station_trial.h)은 버튼 입력 없이 USB 호스트를 열고 `waiting for printer`를 한 번 기록한다. ZD421이 연결되면 [상태 조회](main/station_usb.c)로 `~HS`를 보내고 5초 간격으로 확인한다. [Zebra 문서](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hs.html)에 따르면 용지 소진이나 헤드 열림 등으로 응답이 없을 수 있다. 무응답, 오류, 잔여 작업이 계속되는 동안 재부팅하거나 서버에 작업을 요청하거나 라벨을 보내지 않는다.
+[시험 앱](main/station_trial.h)은 버튼 입력 없이 USB 호스트를 열고 `waiting for printer`를 한 번 기록한다. [USB 호스트](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html)가 장치를 감지했는데 3초 동안 연속으로 장치가 보이고 `NEW_DEV`가 오지 않으면 보드를 재시작한다. 장치가 사라지면 대기 시간을 지운다. 장치가 없거나 다른 장치로 인식된 경우에는 이 조건으로 재시작하지 않는다.
+
+ZD421이 연결되면 [상태 조회](main/station_usb.c)로 `~HS`를 보내고 5초 간격으로 확인한다. [Zebra 문서](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hs.html)에 따르면 용지 소진이나 헤드 열림 등으로 응답이 없을 수 있다. 무응답, 오류, 잔여 작업이 계속되는 동안 재부팅하거나 서버에 작업을 요청하거나 라벨을 보내지 않는다.
 
 오류나 잔여 작업이 있다는 응답을 받아도 다음 조회까지 계속 수신한다. 이전 라벨의 `^HV`가 늦게 도착할 수 있기 때문이다. 앞선 수신이 끝나기 전에 다시 조회했거나 응답 뒤에 바이트가 남았다면 정상 응답을 받은 시점에 보드를 한 번 재시작해 출처 기록을 초기화한다. 새 조회에서 오류와 잔여 작업이 없으면 `printer ready`를 한 번 기록한다. 그래야 복구 직후 첫 작업의 `^HV`와 후속 `~HS`도 새로 대조할 수 있다.
 
@@ -667,14 +671,14 @@ sh test/station_build.sh "$cert" "$list"
 ```
 
 - CMake는 구성할 때마다 빌드 디렉터리에 새 하위 디렉터리를 만든다. OpenSSL이 읽은 인증서만 [문자열로 포함](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/build-system.html#embedding-binary-data)한다. 무늬 생성기는 새 경로에만 헤더를 쓴다. 필수 입력이 없거나 해석에 실패하면 해당 `-D` 인자를 안내하고 중단한다. [빌드 검사](test/station_build.sh)는 누락 3건, 잘못된 목록과 서버 이름, 입력 파일 보존을 확인한다.
-- 기준 `408501f`와 같은 합성 무늬 3개, 하루짜리 RSA 2048비트 시험 인증서를 사용했다. 앱은 757,168바이트에서 753,296바이트로 줄었고, 1,048,576바이트 [파티션](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/partition-tables.html)에 남은 공간은 291,408바이트에서 295,280바이트로 늘었다. 실제 인증서와 목록으로 다시 검사한다. 배치 검사는 빌드 설정의 `STATION_CA` 경로에서 인증서를 다시 읽어 OpenSSL로 변환한 PEM 전체와 끝의 NUL이 앱에 연속해 있는지 확인한다. 검사할 때까지 원본 파일을 그대로 둔다.
+- 기준 `03764bb`와 같은 합성 무늬 3개와 시험 인증서로 빌드했다. 앱은 753,296바이트에서 753,600바이트로 늘었고, 1,048,576바이트 [파티션](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/partition-tables.html)에 남은 공간은 295,280바이트에서 294,976바이트로 줄었다. 실제 인증서와 목록으로 다시 검사한다. 배치 검사는 빌드 설정의 `STATION_CA` 경로에서 인증서를 다시 읽어 OpenSSL로 변환한 PEM 전체와 끝의 NUL이 앱에 연속해 있는지 확인한다. 검사할 때까지 원본 파일을 그대로 둔다.
 - [시험 앱 설정](sdkconfig.station)에서 [Wi-Fi 디버그 출력](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/kconfig-reference.html#config-esp-wifi-debug-print)은 `CONFIG_ESP_WIFI_DEBUG_PRINT=n`으로 끈다. 접속 값과 요청 내용이 진단 메시지에 남지 않도록 [로그 수준](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/log.html)은 `CONFIG_LOG_DEFAULT_LEVEL_NONE=y`로 정했다. Wi-Fi와 TLS 모두 기본·최대 수준은 0이다. 네트워크 모듈은 설정 전달 전에도 Wi-Fi 태그가 꺼졌는지 확인한다. 앱은 실행 함수의 응답 한 줄에 LF만 붙인다.
 
 ### 설정과 시작 순서
 
 1. 앱은 [NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)를 지우지 않고 초기화한다. 초기화 실패 시 시작하지 않는다. 시리얼 수신과 [프린터 준비 확인](#부팅마다-프린터-확인)을 시작한다.
 2. 장비 담당자는 기존 연결을 유지한다. 새로 열어야 하면 `port`에 확인한 UART0 포트, `dir`에 이 앱의 빌드 디렉터리를 지정한다. 빈 포트만 `python "$IDF_PATH/tools/idf_monitor.py" --no-reset --eol LF -b 9600 -p "$port" "$dir/chalkcut_station.elf"`로 연다. [자동 리셋을 끄고](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/tools/idf-monitor.html#target-reset-on-connection) 줄 끝을 LF로 지정한다. 설치된 `esp-idf-monitor` 1.11.0은 ESP32-S3에서 기본으로 CR을 보내며 `idf.py monitor`에는 줄 끝을 바꾸는 옵션이 없다. 입력 표시와 저장을 끄고 [설정 명령](#스테이션-접속-설정과-토큰-관리)을 `ssid`, `pass`, `host`(인증서와 맞는 이름과 포트), `token`(스테이션별 임의 32바이트를 소문자 16진수 64자로 변환) 순서로 직접 입력한다. 한 줄씩 LF로 끝내고 `ok`를 기다린다. `status`가 `set,set,set,set`인지 확인한다. 서버에는 토큰 해시만 등록한다. 저장 실패 시 이전 값이 읽혀도 이번 부팅에는 조회하지 않는다. 자격 폐기와 재설정을 확인한 뒤 재부팅한다.
-3. [USB Host](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html) 클라이언트 태스크 하나가 ZD421에 OUT 256바이트와 IN 한 패킷을 연결하고 분리 통지를 처리한다. 프린터 준비를 확인하기 전에는 `settings`가 거짓을 반환한다. 설정이 갖춰지면 Wi-Fi를 한 번 시작하고 이번 부팅의 시각 동기화와 주소 확보를 기다린다. 전용 버퍼, 저장한 서버 주소, 인증서와 무늬 목록을 작업마다 같은 어댑터에 전달한다. 인수·인쇄·보고를 재시도하지 않는다.
+3. [USB Host](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html) 클라이언트 태스크 하나가 ZD421에 OUT 256바이트와 IN 한 패킷을 연결하고 분리 통지를 처리한다. 프린터 준비를 확인하기 전에는 `settings`가 거짓을 반환한다. 설정이 갖춰지면 Wi-Fi를 한 번 시작하고 [주소 확보와 이번 부팅의 첫 시각 동기화](#스테이션의-네트워크-준비-판정)를 차례로 기다린다. 전용 버퍼, 저장한 서버 주소, 인증서와 무늬 목록을 작업마다 같은 어댑터에 전달한다. 인수·인쇄·보고를 재시도하지 않는다.
 
 [UART0](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html#use-interrupts)은 9,600 baud, 8N1로 초당 최대 960바이트다. 드라이버 수신 공간은 4,096바이트(단순 환산 약 4.27초)다. 별도 수신 태스크가 작업 중에도 32,768바이트 버퍼(비어 있을 때 약 34.1초)에 옮긴다. 20초 연속 입력은 19,200바이트다. SDK 지연과 드라이버 관리 공간이 있어 두 용량의 합만큼 수신을 보장하지 않는다. 거절된 바이트부터 다시 밀어 넣고, 드라이버 유실이나 이벤트 큐 포화가 의심되면 재부팅까지 입력 처리와 조회를 멈춘다.
 
@@ -696,7 +700,7 @@ for mode in plain sanitized; do
     main/station_attempt.c main/station_cycle.c main/station_dispatch.c main/station_reply.c \
     main/station_label.c main/station_raster.c main/station_observation.c main/station_job.c \
     "$out/nvs.o" -o "$out/trial"
-  for t in boot clean duplicate silence error pending late refused unknown disconnect retry loss storage; do
+  for t in stuck late_device enumerated boot clean duplicate silence error pending late refused unknown disconnect retry loss storage; do
     "$out/trial" "$t"
   done
 done

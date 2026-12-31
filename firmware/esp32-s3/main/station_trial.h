@@ -24,13 +24,26 @@ static bool settings(StationSettings *s) {
     return printer_ready && !lost && station_provision_read(s);
 }
 
+// A warm restart can leave the first USB control transfer unanswered.
+static bool enumeration_stuck(void) {
+    static int64_t deadline;
+    usb_host_lib_info_t info;
+    if (address || usb_host_lib_info(&info) != ESP_OK || !info.num_devices) {
+        deadline = 0;
+        return false;
+    }
+    int64_t now = esp_timer_get_time();
+    if (!deadline) deadline = now + 3000000;
+    return now >= deadline;
+}
+
 static void step(const StationLoopIO *io) {
     if (lost) return;
     if (!station_port.client && !loop.stopped) {
         open_host();
         io->log("waiting for printer");
     }
-    if (station_port.gone) { io->restart(); return; }
+    if (station_port.gone || (!loop.stopped && enumeration_stuck())) { io->restart(); return; }
     if (!printer_ready && connected() && station_usb_ready(io->restart)) {
         printer_ready = true;
         io->log("printer ready");

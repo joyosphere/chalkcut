@@ -9,10 +9,10 @@
 #include "esp_log.h"
 
 Handler handlers[2]; esp_netif_t netif;
-int starts, connects, connect_result, ram, up = 1, read_result, delay;
+int starts, connects, connect_result, ram, up = 1, read_result, delay[2], created, requests;
 esp_netif_ip_info_t live = { .ip.addr = 1 };
 esp_sntp_config_t clock_config;
-esp_timer_create_args_t timer;
+esp_timer_create_args_t timers[2];
 static const StationNetConfig config = {"fake-network", "fake-password", "time.invalid"};
 static int muted, configured, logs;
 
@@ -39,6 +39,12 @@ esp_err_t esp_wifi_set_config(int iface, wifi_config_t *c) {
 static void emit(int base, int id) { if (handlers[base]) handlers[base](NULL, base, id, NULL); }
 static void sync_clock(void) { if (clock_config.sync_cb) clock_config.sync_cb(NULL); }
 
+static void fire(int i) {
+    assert(timers[i].callback && delay[i] == 5000000);
+    delay[i] = 0;
+    timers[i].callback(NULL);
+}
+
 int main(int argc, char **argv) {
     assert(argc == 2);
     const char *test = argv[1];
@@ -64,8 +70,30 @@ int main(int argc, char **argv) {
         return 0;
     }
     emit(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED);
+    if (!strcmp(test, "before_ip")) { assert(!requests); return 0; }
     if (!strcmp(test, "early_sync")) { sync_clock(); assert(!station_net_ready()); return 0; }
+    int previous = requests;
     emit(IP_EVENT, IP_EVENT_STA_GOT_IP);
+    if (!strcmp(test, "at_ip")) { assert(requests == previous + 1); return 0; }
+    if (!strcmp(test, "clock_retry") || !strcmp(test, "clock_reconnect")) {
+        assert(requests == 1 && !station_net_ready());
+        if (!strcmp(test, "clock_reconnect")) {
+            emit(IP_EVENT, IP_EVENT_STA_LOST_IP);
+            if (delay[1]) fire(1);
+            assert(requests == 1);
+            emit(IP_EVENT, IP_EVENT_STA_GOT_IP);
+            assert(requests == 2);
+        } else {
+            fire(1); fire(1);
+            assert(requests == 3 && !station_net_ready());
+        }
+        int count = requests;
+        sync_clock();
+        if (delay[1]) fire(1);
+        emit(IP_EVENT, IP_EVENT_STA_GOT_IP);
+        assert(requests == count && !delay[1] && station_net_ready());
+        return 0;
+    }
     if (!strcmp(test, "no_sync")) { assert(time(NULL) > 0 && !station_net_ready()); return 0; }
     sync_clock();
     if (!strcmp(test, "ready")) { assert(station_net_ready()); return 0; }
@@ -97,13 +125,11 @@ int main(int argc, char **argv) {
     assert(!station_net_ready());
     emit(IP_EVENT, IP_EVENT_STA_GOT_IP);
     assert(!station_net_ready());
-    assert(timer.callback && delay == 5000000);
-    delay = 0;
     connect_result = ESP_FAIL;
-    timer.callback(NULL);
-    assert(delay == 5000000 && connects == 2);
+    fire(0);
+    assert(delay[0] == 5000000 && connects == 2);
     connect_result = ESP_OK;
-    timer.callback(NULL);
+    fire(0);
     emit(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED);
     assert(!station_net_ready());
     emit(IP_EVENT, IP_EVENT_STA_GOT_IP);

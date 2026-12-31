@@ -34,6 +34,9 @@ bool station_provision_read(StationSettings *s) {
     *s = (StationSettings){"fake", "fake-pass", "fake.invalid", 443};
     return true;
 }
+static int address = 1, devices;
+typedef struct { int num_devices; } usb_host_lib_info_t;
+#define usb_host_lib_info(p) ((p)->num_devices = devices, ESP_OK)
 #include "station_trial.h"
 
 static int usb_host_transfer_submit(usb_transfer_t *t) {
@@ -109,6 +112,25 @@ int main(int argc, char **argv) {
     assert(argc == 2);
     scenario = argv[1];
     reboot();
+    if (!strcmp(scenario, "stuck") || !strcmp(scenario, "late_device") || !strcmp(scenario, "enumerated")) {
+        online = false;
+        address = 0;
+        if (!strcmp(scenario, "late_device")) {
+            step(&hooks); us += 180000000; step(&hooks);
+            devices = 1; step(&hooks);
+            devices = 0; us += 2000000; step(&hooks);
+            assert(!restarts);
+        }
+        devices = 1;
+        int64_t start = us;
+        step(&hooks);
+        us = start + 2999999; step(&hooks);
+        assert(!restarts);
+        if (!strcmp(scenario, "enumerated")) address = 1;
+        us = start + 3000000; step(&hooks);
+        assert(restarts == (address ? 0u : 1u) && !cycles);
+        return 0;
+    }
     if (!strcmp(argv[1], "retry")) {
         for (int i = 0; i < STATION_SERIAL_CAPACITY; i++) assert(station_serial_push(&serial,'x'));
         input(2,false);
