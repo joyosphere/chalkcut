@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
 import { after, before, beforeEach, test, type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import pg from 'pg';
 import { loopback } from './support/station-https.js';
 import { trialStationAttempt } from '../nfc-checkin/station-attempt.js';
@@ -124,14 +125,24 @@ test('E3S delivers once across twenty concurrent claims', async () => {
   assert.equal((await db.query('SELECT FROM station_trial.claims')).rowCount, 1);
 });
 
-test('E3S delivers both jobs exactly once across two concurrent claims and later requests', async () => {
-  const jobs = (await Promise.all([claim(), claim()])).filter(Boolean);
-  if (jobs.length === 1) {
-    assert.deepEqual(jobs, [expected()]);
-    assert.deepEqual(await claim(), expectedSecond());
-  } else {
-    assert.deepEqual(new Set(jobs), new Set([expected(), expectedSecond()]));
-  }
+test('E3S delivers both jobs exactly once across two concurrent claims and later requests', async t => {
+  const writer = await db.connect();
+  try {
+    await writer.query('BEGIN');
+    // Keep the first claim uncommitted until the second tries to insert the same job.
+    t.mock.method(db, 'query', writer.query.bind(writer), { times: 1 });
+    assert.deepEqual(await claim(), expected());
+    const pending = claim();
+    const deadline = Date.now() + 5000;
+    while (!(await writer.query(`SELECT FROM pg_locks WHERE NOT granted
+      AND transactionid = pg_current_xact_id()::xid`)).rowCount) {
+      assert.ok(Date.now() < deadline, 'the second claim must wait for the first');
+      await delay(10);
+    }
+    await writer.query('COMMIT');
+    assert.equal(await pending, undefined);
+  } finally { writer.release(true); }
+  assert.deepEqual(await claim(), expectedSecond());
   assert.equal(await claim(), undefined);
 });
 
