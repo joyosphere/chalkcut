@@ -42,6 +42,7 @@ export function printSimulation(db: Pool, now: () => Date, station: string, prin
     report,
     bind(jobId: string, userId: string, email?: string) {
       jobs.set(jobId, { userId, email: email && /^[^\s@]+@example\.invalid$/.test(email) ? email : undefined });
+      return () => jobs.delete(jobId);
     },
     email(jobId: string, userId: string) {
       const job = jobs.get(jobId);

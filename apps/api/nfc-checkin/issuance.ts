@@ -10,6 +10,7 @@ type VerifiedTap = {
   dictionaryVersion: string;
   markers: readonly string[];
   printer?: TrialPrinter;
+  bind?: (jobId: string) => () => void;
 };
 type IssuanceOutcome = 'created' | 'reprint' | 'used' | 'duplicate' | 'exhausted' | 'retry';
 type JobOutcome = Exclude<IssuanceOutcome, 'created' | 'reprint'> | { outcome: 'created' | 'reprint'; jobId: string };
@@ -22,14 +23,17 @@ export async function issueNfc(db: pg.Pool, tap: VerifiedTap, wasClaimed?: WasCl
 
 export async function issueNfcJob(db: pg.Pool, tap: VerifiedTap, wasClaimed?: WasClaimed): Promise<JobOutcome> {
   const client = await db.connect();
+  let unbind: (() => void) | undefined;
   try {
     await client.query('BEGIN');
     // Match 0011's print_jobs → tap_grants order without blocking other issuers.
     await client.query('LOCK TABLE print_jobs IN ROW EXCLUSIVE MODE');
     const outcome = await record(client, tap, wasClaimed);
+    if (typeof outcome !== 'string') unbind = tap.bind?.(outcome.jobId);
     await client.query(outcome === 'exhausted' ? 'ROLLBACK' : 'COMMIT');
     return outcome;
   } catch (error) {
+    unbind?.();
     await client.query('ROLLBACK');
     if (error instanceof pg.DatabaseError && error.code === '40P01') return 'retry';
     throw error;

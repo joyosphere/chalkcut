@@ -289,4 +289,4 @@ node_modules/.bin/tsc -p apps/api && cat "$hash_file" - | node apps/api/.build/t
 
 - [합성 스테이션](nfc-checkin/print-simulation.ts)은 같은 프로세스에서 `connect`로 받은 보고 함수에 인수한 작업 ID와 사건을 보낸다. 회원 요청이나 장비용 HTTPS로 판정을 받지 않는다. 인수한 스테이션·프린터·암장과 해당 회원의 작업을 대조한다.
 - 전송 전에는 `unsent`, 전송 시작(`start`) 후에는 `unknown` 또는 정상 후보를 보고한다. 서버와 같은 밀리초 시계에서 시작 < 같은 작업의 `^HV` < 새 `~HS` 질의 < 보고 처리 시각이어야 한다. 오류와 잔여 작업이 없을 때만 `printed`로 인정한다. 시작 후 10초가 되면 다음 조회나 보고에서 `unknown`을 확정한다. 첫 판정을 유지하며 자동으로 재전송하지 않는다.
-- 발급 시 서버가 합성 회원별로 준비한 `verifiedEmails`에서 `@example.invalid` 주소를 보관한다. 새 GET은 `printed`일 때만 `status`와 `email`을 함께 반환하며, 이때 주소가 없으면 빈 500을 반환한다. 나머지 상태와 기존 GET은 `status`만 반환한다. 이 시험용 연결과 결과는 서버를 종료하면 사라진다. 실물 출력이나 수령을 보장하지 않는다.
+- 발급 트랜잭션을 커밋하기 전에 서버가 합성 회원별로 준비한 `verifiedEmails`에서 `@example.invalid` 주소를 작업에 연결한다. 스테이션이 커밋 직후 인수해도 첫 보고를 받으며, 롤백하면 연결을 지운다. 새 GET은 `printed`일 때만 `status`와 `email`을 함께 반환하며, 이때 주소가 없으면 빈 500을 반환한다. 나머지 상태와 기존 GET은 `status`만 반환한다. 이 시험용 연결과 결과는 서버를 종료하면 사라진다. 실물 출력이나 수령을 보장하지 않는다.

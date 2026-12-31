@@ -1493,6 +1493,28 @@ test('Trial guidance: completion without a synthetic verified address fails clos
   assert.deepEqual(await get(path), empty(500));
 });
 
+test('Trial guidance: preserves a claim and start before COMMIT returns to the issuer', async t => {
+  const { issueJob, receive, report, get } = await guidanceTrial(t), query = pg.Client.prototype.query;
+  t.mock.method(pg.Client.prototype, 'query', function (this: pg.Client, sql: string, ...args: unknown[]) {
+    const result = Reflect.apply(query, this, [sql, ...args]);
+    if (sql !== 'COMMIT') return result;
+    return Promise.resolve(result).then(async committed => {
+      await report(JSON.parse((await receive()).text).jobId, 'start');
+      return committed;
+    });
+  });
+  const path = required(await issueJob());
+  now += 10000;
+  assert.deepEqual(await get(path), visible('unknown'));
+});
+
+test('Trial guidance: a failed email binding rolls back the queued job', async t => {
+  const { issueJob, verifiedEmails } = await guidanceTrial(t);
+  t.mock.method(verifiedEmails, 'get', () => { throw Error('unavailable'); });
+  assert.equal(await issueJob(undefined, 500), null);
+  await ledger(0, 0, 0);
+});
+
 test('Trial queue: one verified tap delivers one job to the registered printer', async t => {
   const { post, touch, receive, url } = await queuedTrial(t), cookie = await member(), raw = touch();
   assert.deepEqual(await post(cookie, raw), empty(201));

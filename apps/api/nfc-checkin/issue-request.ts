@@ -53,10 +53,9 @@ export function installNfcTrial(server: FastifyInstance, context: Context, trial
     const { rows: [site] } = await db.query('SELECT id FROM gyms WHERE slug = $1', [gym]);
     if (!site || activate({ ...report, kind: 'contact' }) !== 'activated') return 409;
     const result = await issueNfcJob(db, { tokenHash, userId: member.userId, gymId: site.id, printer: trial.printer,
+      bind: simulation && (id => simulation.bind(id, member.userId, trial.simulation?.verifiedEmails.get(member.userId))),
       issuedAt: now(), markers: trial.markers, dictionaryVersion: trial.dictionaryVersion }, trial.wasClaimed);
-    if (typeof result === 'string') return status[result];
-    simulation?.bind(result.jobId, member.userId, trial.simulation?.verifiedEmails.get(member.userId));
-    return result;
+    return typeof result === 'string' ? status[result] : result;
   }
 
   server.post('/api/nfc/issue', {
@@ -75,9 +74,8 @@ export function installNfcTrial(server: FastifyInstance, context: Context, trial
     if (typeof body !== 'string' || !/^[a-f0-9]{64}$/.test(body)) return reply.code(400).send();
     const tokenHash = createHash('sha256').update(body).digest('hex');
     const result = await request(tokenHash, headers.cookie);
-    if (typeof result === 'number') return reply.code(result).send();
-    if (simulation) reply.header('Location', guidance + '?jobId=' + result.jobId);
-    return reply.code(status[result.outcome]).send();
+    if (simulation && typeof result !== 'number') reply.header('Location', guidance + '?jobId=' + result.jobId);
+    return reply.code(typeof result === 'number' ? result : status[result.outcome]).send();
   });
 
   const paths = ['/api/nfc/print-status'];
