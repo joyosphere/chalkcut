@@ -12,7 +12,8 @@ for (const engine of [chromium, webkit]) test(`${engine.name()} mobile retap`, a
   const { origin } = await startCheckinServer(t)
   const browser = await engine.launch()
   t.after(() => browser.close())
-  const page = await browser.newPage({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
+  const context = await browser.newContext({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
+  const page = await context.newPage()
   page.setDefaultTimeout(4000)
   const calls: string[] = []
   const entry = '/?entrance=print'
@@ -105,6 +106,52 @@ for (const engine of [chromium, webkit]) test(`${engine.name()} mobile retap`, a
     await tap(code, printed, 200, '//example.invalid' + job)
     await heading(help)
     assert.deepEqual(calls, ['issue'])
+  })
+  for (const mode of ['fresh tap', 'back', 'poll', 'late issue', 'late lookup', 'late lookup with cookies blocked']) await t.test(`pending logout blocks ${mode}`, async sub => {
+    const clips = await context.newPage()
+    clips.setDefaultTimeout(4000)
+    const logout = Promise.withResolvers<void>(), release = Promise.withResolvers<void>()
+    sub.after(async () => {
+      release.resolve()
+      logout.resolve()
+      await clips.close()
+      await context.clearCookies()
+    })
+    await clips.route('**/api/session', route => route.fulfill({ status: 204 }))
+    await clips.route('**/api/clips', route => route.fulfill({ json: { clips: [] }, headers: { Date: new Date().toUTCString() } }))
+    await clips.route('**/api/session/logout', async route => {
+      await logout.promise
+      await route.fulfill({ status: 204 })
+    })
+    await clips.goto(origin + '/clips')
+    const signOut = clips.getByRole('button', { name: 'Sign out', exact: true })
+    await signOut.waitFor()
+    // A restored document can miss the broadcast. Keep the real logout cookie.
+    await clips.evaluate(() => { BroadcastChannel.prototype.postMessage = () => {} })
+    if (mode.startsWith('late')) {
+      const held = origin + (mode === 'late issue' ? '/api/nfc/issue' : job)
+      await page.route(held, async route => { await release.promise; await route.fallback() }, { times: 1 })
+      await Promise.all([page.waitForRequest(held), tap()])
+      await heading(pending)
+    } else if (mode === 'back' || mode === 'poll') {
+      await Promise.all([page.waitForResponse(origin + job), tap(201, { status: 'pending' })])
+      await heading(pending)
+      if (mode === 'back') await page.goto(origin)
+      result = printed
+    }
+    await Promise.all([clips.waitForRequest('**/api/session/logout'), signOut.click()])
+    await page.waitForFunction(() => document.cookie.split('; ').includes('chalkcut-home-sign-out=1'))
+    if (mode === 'late lookup with cookies blocked') await page.evaluate(() => {
+      Object.defineProperty(document, 'cookie', { get() { throw new DOMException('Access denied', 'SecurityError') } })
+    })
+    if (mode === 'fresh tap') await tap()
+    if (mode === 'back') await page.goBack()
+    release.resolve()
+    await page.getByRole('heading', { name: /Tap again|checked in/ }).waitFor()
+    const beforeLogout = mode === 'fresh tap' ? [] : mode === 'late issue' ? ['issue'] : ['issue', 'lookup']
+    assert.deepEqual([calls, await page.locator('strong,a').count(), await page.evaluate(() => Boolean(history.state?.path))],
+      [beforeLogout, 0, false])
+    await heading(invalid)
   })
   for (const event of ['sign-out', 'leave', 'cache', 'timeout']) await t.test(`${event} discards an outstanding issue response`, async () => {
     const expected = event === 'sign-out' ? invalid : help

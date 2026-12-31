@@ -29,6 +29,11 @@ export function Guidance({ email, help }: { email?: string, help?: boolean }) {
 export const issued = /^\/api\/nfc\/print-guidance\?jobId=[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 type Notice = 'printed' | 'account-change' | 401 | 404
 
+export function signingOut() {
+  try { return document.cookie.split('; ').includes('chalkcut-home-sign-out=1') }
+  catch { return true }
+}
+
 export function mountPrintGuidance(root: HTMLElement, path: string, notify: (state: Notice) => void, reentry = () => false) {
   const classes = [checkin, entryTheme, css.page].filter(name => !root.classList.contains(name))
   root.classList.add(...classes)
@@ -37,6 +42,7 @@ export function mountPrintGuidance(root: HTMLElement, path: string, notify: (sta
   let active: AbortController | undefined
   let timer: number | undefined
   async function refresh(request: AbortController) {
+    if (signingOut()) return dispose('account-change')
     const { signal } = request
     timer = window.setTimeout(() => {
       request.abort()
@@ -46,6 +52,7 @@ export function mountPrintGuidance(root: HTMLElement, path: string, notify: (sta
     const job = response?.status === 200 ? await response.json().catch(() => null) : null
     if (signal.aborted) return
     clearTimeout(timer)
+    if (signingOut()) return dispose('account-change')
     if (response?.status === 401 || response?.status === 404) return dispose(response.status)
     if (job?.status === 'pending') timer = window.setTimeout(() => refresh(request), 1000)
     else if (job?.status === 'printed' && typeof job.email === 'string' && /^[^\s@]+@example\.invalid$/.test(job.email)) {

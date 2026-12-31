@@ -1,7 +1,7 @@
 /** @jsxImportSource preact */
 import { checkin, entryTheme } from '@chalkcut/ui/themes/checkin'
 import { render } from 'preact'
-import { Guidance, issued, mountPrintGuidance } from './view'
+import { Guidance, issued, mountPrintGuidance, signingOut } from './view'
 import * as css from './view.css'
 
 const receipt = '/?entrance=print'
@@ -24,6 +24,7 @@ export async function openTap(root: HTMLElement) {
       else invalid()
     }, () => history.state?.printed === true)
   }
+  if (signingOut()) return invalid()
   if (location.search === '?entrance=print') {
     const path = history.state?.path
     if (typeof path === 'string' && issued.test(path)) return observe(path)
@@ -55,6 +56,7 @@ export async function openTap(root: HTMLElement) {
   tabs.close()
   removeEventListener('pagehide', uncertain)
   if (request.signal.aborted) return
+  if (signingOut()) return invalid()
   if (response?.status === 401) return location.replace('/?entrance=station')
   if (response && [400, 403, 409].includes(response.status)) return invalid()
   const path = response?.headers.get('Location')
