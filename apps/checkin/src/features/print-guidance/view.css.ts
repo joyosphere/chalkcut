@@ -8,17 +8,11 @@ export const main = style({
   boxSizing: 'border-box', display: 'flex', flexDirection: 'column', maxWidth: 560,
   minHeight: '100svh', margin: 'auto', padding: p.inset, gap: p.gap,
 })
-export const header = style({
-  display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: p.headerGap, font: p.header,
-})
+export const header = style({ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: p.headerGap, font: p.header })
 export const logo = style({ width: '43%', maxWidth: 180 })
-export const content = style({
-  display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center', gap: p.gap, containerType: 'inline-size',
-})
+export const content = style({ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center', gap: p.gap, containerType: 'inline-size' })
 export const title = style({ margin: entry.zero, font: p.title, letterSpacing: p.tracking, textWrap: 'balance' })
-export const printer = style({
-  position: 'relative', margin: entry.zero, width: 'min(78%,38svh)', aspectRatio: '1', alignSelf: 'center', background: p.printer,
-})
+export const printer = style({ position: 'relative', margin: entry.zero, width: 'min(78%,38svh)', aspectRatio: '1', alignSelf: 'center', background: p.printer })
 export const photo = style({
   position: 'relative', flex: 'auto', minHeight: '36cqw', maxHeight: '110cqw', overflow: 'hidden',
   filter: 'grayscale(1)', borderRadius: entry.successRadius,

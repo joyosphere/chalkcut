@@ -36,16 +36,19 @@ export function mountPrintGuidance(root: HTMLElement, path: string, notify: (sta
   const tabs = new BroadcastChannel('chalkcut-sign-out')
   let active: AbortController | undefined
   let timer: number | undefined
-  async function refresh(signal: AbortSignal) {
-    if (!issued.test(path)) return render(<Guidance help />, root)
+  async function refresh(request: AbortController) {
+    const { signal } = request
+    timer = window.setTimeout(() => {
+      request.abort()
+      render(<Guidance help />, root)
+    }, 10_000)
     const response = await fetch(path, { signal, cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' }).catch(() => null)
     const job = response?.status === 200 ? await response.json().catch(() => null) : null
     if (signal.aborted) return
-    if (response?.status === 401 || response?.status === 404) return stop(response.status)
-    if (job?.status === 'pending') {
-      render(<Guidance />, root)
-      timer = window.setTimeout(() => refresh(signal), 1000)
-    } else if (job?.status === 'printed' && typeof job.email === 'string' && /^[^\s@]+@example\.invalid$/.test(job.email)) {
+    clearTimeout(timer)
+    if (response?.status === 401 || response?.status === 404) return dispose(response.status)
+    if (job?.status === 'pending') timer = window.setTimeout(() => refresh(request), 1000)
+    else if (job?.status === 'printed' && typeof job.email === 'string' && /^[^\s@]+@example\.invalid$/.test(job.email)) {
       render(<Guidance email={job.email} />, root)
       notify('printed')
     } else render(<Guidance help />, root)
@@ -58,24 +61,23 @@ export function mountPrintGuidance(root: HTMLElement, path: string, notify: (sta
   }
   function enter() {
     if (document.hidden || active) return
+    if (!issued.test(path)) return render(<Guidance help />, root)
+    render(<Guidance />, root)
     active = new AbortController()
-    void refresh(active.signal)
+    void refresh(active)
   }
-  function dispose() {
+  function dispose(reason?: Notice) {
     lifetime.abort()
     tabs.close()
     leave()
     root.classList.remove(...classes)
-  }
-  function stop(reason: Notice) {
-    dispose()
-    notify(reason)
+    if (reason) notify(reason)
   }
   const options = { signal: lifetime.signal }
   for (const name of ['pagehide', 'blur']) window.addEventListener(name, leave, options)
   for (const name of ['pageshow', 'focus']) window.addEventListener(name, enter, options)
   document.addEventListener('visibilitychange', () => document.hidden ? leave() : enter(), options)
-  tabs.onmessage = () => stop('account-change')
+  tabs.onmessage = () => dispose('account-change')
   enter()
-  return dispose
+  return () => dispose()
 }
