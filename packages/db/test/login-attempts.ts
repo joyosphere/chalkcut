@@ -90,10 +90,54 @@ export function testLoginAttempts({ freshDatabase, journalLength }: MigrationFix
     }
   });
 
-  test('B2a: destinations are checkin or clips, never return URLs', async t => {
+  test('Login destinations: a fresh install accepts home, poster and onsite', async t => {
+    const { run, apply } = await install(t, 'new_destinations');
+    const destinations = ['home', 'poster', 'onsite'];
+    for (const destination of destinations) {
+      await t.test(destination, async () => {
+        const key = createHash('sha256').update(destination).digest('hex');
+        await assert.doesNotReject(run(insert, valid.with(0, key).with(4, destination)));
+      });
+    }
+    await apply();
+    const saved = await run('SELECT destination FROM login_attempts ORDER BY destination COLLATE "C"');
+    assert.deepEqual(saved.rows, [{ destination: 'home' }, { destination: 'onsite' }, { destination: 'poster' }]);
+  });
+
+  test('Login destinations: upgrade from 0013 and rerun preserve checkin and clips', async t => {
+    const { run, apply } = await freshDatabase(t, 'attempts_0013', 14);
+    await run(insert, valid);
+    await run(insert, valid.with(0, 'a'.repeat(64)).with(4, 'clips'));
+    const attempts = async () => (await run('SELECT * FROM login_attempts ORDER BY cookie_hash')).rows;
+    const original = await attempts();
+    await apply();
+    assert.deepEqual(await attempts(), original);
+    await apply();
+    assert.deepEqual(await attempts(), original);
+    await assert.doesNotReject(run(insert, valid.with(0, 'b'.repeat(64)).with(4, 'home')));
+  });
+
+  test('Login destinations: a busy table cancels the upgrade and allows a retry', async t => {
+    const { pool, run, apply } = await freshDatabase(t, 'attempts_lock', 14);
+    const reader = await pool.connect();
+    try {
+      await reader.query('BEGIN');
+      await reader.query('SELECT FROM login_attempts');
+      const [result] = await Promise.allSettled([apply()]);
+      assert.equal(result.status, 'rejected');
+      assert.equal(result.reason.cause?.code ?? result.reason.code, '55P03');
+    } finally { reader.release(true); }
+    assert.equal((await run('SELECT FROM drizzle.__drizzle_migrations')).rowCount, 14);
+    await assert.rejects(run(insert, valid.with(4, 'home')), { code: '23514' });
+    await apply();
+    await assert.doesNotReject(run(insert, valid.with(4, 'home')));
+  });
+
+  test('B2a: destinations reject unknown names and return URLs', async t => {
     const { run } = await install(t, 'destination');
-    for (const bad of ['', 'other', 'CLIPS', 'clips ', '/clips', '//example.invalid', 'https://example.invalid/']) {
-      await assert.rejects(run(insert, valid.with(4, bad)), { code: '23514' });
+    for (const bad of ['', 'other', 'CLIPS', 'clips ', '/clips', '//example.invalid', 'https://example.invalid/',
+      'HOME', ' poster', 'onsite\n', '/', '/home', 'poster?next=clips', '/onsite']) {
+      await assert.rejects(run(insert, valid.with(4, bad)), { code: '23514', constraint: 'login_attempts_destination_check' });
     }
     assert.equal((await run(insert, valid.with(4, 'clips'))).rowCount, 1);
   });
