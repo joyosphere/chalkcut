@@ -1,13 +1,11 @@
 #pragma once
 #include "station_cycle.h"
-#include "station_hold.h"
 #include "station_token.h"
 
 typedef enum { OUT_WAIT, OUT_DONE, OUT_FAILED } StationCompletion;
 typedef struct { const char *bytes; size_t size; uint32_t source; } StationPacket;
 
-// One printer and task. Zero hold and last once per boot. Use this same hold
-// for the boot check. now: one advancing monotonic sample in microseconds
+// One printer and task. Zero last once per boot. now: monotonic microseconds
 // as in station_cycle.h. All deadlines are absolute on that clock. No I/O
 // call may block past its deadline, including when no callbacks arrive.
 // The device now() requests cancellation of an overdue OUT before returning.
@@ -25,7 +23,6 @@ typedef struct { const char *bytes; size_t size; uint32_t source; } StationPacke
 // no earlier outstanding response, buffered bytes or pre-query IN. Use zero
 // for unknown origin. Never infer a tag from arrival order alone.
 typedef struct {
-    StationHold hold;
     uint32_t last;
     int64_t (*now)(void);
     bool (*submit)(const char *, size_t, uint32_t tag, int64_t deadline);

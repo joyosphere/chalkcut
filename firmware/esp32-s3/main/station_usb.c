@@ -6,7 +6,8 @@
 
 StationPort station_port;
 static struct {
-    int64_t deadline, completed, submitted;
+    int64_t deadline, completed, submitted, next_probe;
+    StationEventKind reply;
     enum { IN_IDLE, IN_WAIT, IN_READY } input;
     bool sending, failed, answered, prior, buffered;
     uint32_t tag;
@@ -96,11 +97,33 @@ static bool read_packet(int64_t end, StationPacket *packet) {
     StationReply reply;
     for (int i = 0; i < t->actual_num_bytes; i++) {
         if (io.answered) io.buffered = true;
-        if (station_reply_byte(&io.parser, t->data_buffer[i], station_usb.last + 1, &reply))
-            io.answered = reply.event.kind != OBS_MALFORMED;
+        if (station_reply_byte(&io.parser, t->data_buffer[i], station_usb.last + 1, &reply)) {
+            io.reply = reply.event.kind;
+            io.answered = io.reply != OBS_MALFORMED;
+        }
     }
     *packet = (StationPacket){(const char *)t->data_buffer, t->actual_num_bytes,
         source(io.tag, io.completed, io.submitted, io.prior, io.buffered)};
+    return true;
+}
+
+// Before the first claim, leave a silent IN pending across status probes.
+// The client task services both callbacks between calls, even during setup.
+bool station_usb_ready(void (*restart)(void)) {
+    int64_t now = usb_now();
+    if (io.sending) return false;
+    if (now >= io.next_probe) {
+        io.next_probe = now + 5000000;
+        io.parser = (StationReplyParser){0};
+        submit_out("~HS", 3, 0, INT64_MAX);
+        return false;
+    }
+    usb_transfer_t *out = station_port.out;
+    if (io.answered || io.input == IN_WAIT || out->status != USB_TRANSFER_STATUS_COMPLETED ||
+        out->actual_num_bytes != 3) return false;
+    StationPacket packet;
+    if (!read_packet(INT64_MAX, &packet) || !io.answered || io.reply != OBS_HS_CLEAN) return false;
+    if (io.prior || io.buffered) { restart(); return false; }
     return true;
 }
 

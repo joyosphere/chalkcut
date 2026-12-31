@@ -3,7 +3,7 @@
 
 typedef struct {
     StationDevice *device;
-    bool *entered, active, sent;
+    bool *entered, sent;
     int64_t sample, query_us;
     uint32_t tag, unproven;
 } Attempt;
@@ -20,29 +20,6 @@ static TrialResult claim(StationServer s, StationClaim *out) {
 
 static TrialResult report(StationServer s, const char *id, size_t n) {
     return station_net_ready() ? station_report(s, id, n) : TRIAL_UNKNOWN;
-}
-
-static bool held(void *ctx) {
-    Attempt *a = ctx;
-    char id[37];
-    return station_hold_check(&a->device->hold, id);
-}
-
-static bool unidentified(void *ctx) {
-    Attempt *a = ctx;
-    return station_hold_unidentified(&a->device->hold);
-}
-
-static bool hold(void *ctx, const char *id) {
-    Attempt *a = ctx;
-    a->active = station_hold_set(&a->device->hold, id, 36);
-    return a->active;
-}
-
-static bool clear(void *ctx, const char *id) {
-    Attempt *a = ctx;
-    a->active = false;
-    return station_hold_finish(&a->device->hold, id, 36, OBS_CANDIDATE);
 }
 
 // Capture the cycle's own samples at send entry and after each confirmed query.
@@ -106,9 +83,6 @@ CycleResult station_adapter_cycle(StationDevice *device, StationServer server, c
                                   size_t count, CycleBuffer *buf, bool *entered) {
     *entered = false;
     Attempt a = {.device=device, .entered=entered};
-    CycleIO io = {&a, server, claim, report, held, unidentified, hold, clear,
-                  send_label, now, read_in, query, proven};
-    CycleResult result = station_cycle(&io, markers, count, buf);
-    if (a.active) station_hold_finish(&device->hold, result.id, 36, OBS_UNKNOWN);
-    return result;
+    CycleIO io = {&a, server, claim, report, send_label, now, read_in, query, proven};
+    return station_cycle(&io, markers, count, buf);
 }

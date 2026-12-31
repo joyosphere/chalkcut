@@ -1,5 +1,5 @@
 #include <string.h>
-#include "driver/gpio.h"
+#include "esp_system.h"
 #include "driver/uart.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
@@ -46,7 +46,7 @@ static void open_host(void) {
     usb_host_client_config_t config = {.max_num_event_msg = 5, .async.client_event_callback = event};
     if (usb_host_install(&(usb_host_config_t){.intr_flags = ESP_INTR_FLAG_LEVEL1}) != ESP_OK ||
         usb_host_client_register(&config, &station_port.client) != ESP_OK ||
-        xTaskCreate(daemon_task, "host", 4096, NULL, 5, NULL) != pdPASS) station_port.gone = true;
+        xTaskCreate(daemon_task, "host", 4096, NULL, 5, NULL) != pdPASS) loop.stopped = true;
 }
 
 static bool bind_printer(void) {
@@ -68,9 +68,9 @@ static bool bind_printer(void) {
     return true;
 }
 
-static bool held(void) {
-    char id[37];
-    return station_hold_check(&station_usb.hold, id);
+static void restart(void) {
+    uart_wait_tx_done(UART_NUM_0, pdMS_TO_TICKS(1000));
+    esp_restart();
 }
 
 static bool token(void) {
@@ -90,27 +90,20 @@ static CycleResult cycle(const char *host, unsigned short port, bool *entered) {
 }
 
 void app_main(void) {
-    static const StationLoopIO io = {held, station_provision, settings, token, start, station_net_ready,
+    static const StationLoopIO io = {restart, station_provision, settings, token, start, station_net_ready,
                                      esp_timer_get_time, cycle, log_line};
     uart_config_t uart = {.baud_rate=9600, .data_bits=UART_DATA_8_BITS, .stop_bits=UART_STOP_BITS_1,
                           .parity=UART_PARITY_DISABLE, .source_clk=UART_SCLK_DEFAULT};
     if (nvs_flash_init() != ESP_OK ||
-        gpio_config(&(gpio_config_t){.pin_bit_mask=1, .mode=GPIO_MODE_INPUT, .pull_up_en=GPIO_PULLUP_ENABLE}) != ESP_OK ||
         uart_param_config(UART_NUM_0, &uart) != ESP_OK ||
         uart_driver_install(UART_NUM_0, 4096, 1024, EVENT_COUNT, &events, 0) != ESP_OK ||
         xTaskCreate(producer, "serial", 3072, NULL, 6, NULL) != pdPASS) return;
 
-    int64_t next = 0;
     while (!lost) {
-        int64_t now = esp_timer_get_time();
-        if (!station_boot_confirmed(&boot) && now >= next) {
-            sample(!gpio_get_level(GPIO_NUM_0), now);
-            next = now + 15000;
-        }
-        if (station_port.client && !station_port.gone) {
+        if (station_port.client && !loop.stopped) {
             esp_err_t err = usb_host_client_handle_events(station_port.client, 0);
             if ((err != ESP_OK && err != ESP_ERR_TIMEOUT) || (address && !device && !bind_printer()))
-                station_port.gone = true;
+                loop.stopped = true;
         }
         step(&io);
         if (serial.read == serial.written) vTaskDelay(1);

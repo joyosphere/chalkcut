@@ -6,7 +6,7 @@
 #define ID "01a2b378-bb04-7072-91df-cfcf6d1aa32c"
 static StationLoop loop;
 static struct {
-    bool unreadable, missing_token, offline, failed_start, reenter, saved, bad_hold;
+    bool unreadable, missing_token, offline, failed_start, reenter;
     StationSettings settings;
     CycleResult result;
     int claims, sends, active, peak, logs;
@@ -20,7 +20,7 @@ static void mark(char c) {
     assert(n + 1 < sizeof f.trace);
     f.trace[n] = c;
 }
-static bool held(void) { mark('h'); return f.saved || f.bad_hold; }
+static void restart(void) { assert(false); }
 static const char *provision(char *line, size_t n) {
     mark('p'); assert(n && n <= STATION_LINE_MAX && line[n-1] == '\n'); return f.reply;
 }
@@ -40,15 +40,12 @@ static CycleResult cycle(const char *host, unsigned short port, bool *entered) {
     mark('c'); assert(!strcmp(host, "fake.invalid") && port == 443);
     if (++f.active > f.peak) f.peak = f.active;
     if (f.reenter) { f.reenter = false; tick(); }
-    if (held()) f.result = (CycleResult){.outcome=CYCLE_HELD};
-    else {
-        mark('a'); f.claims++;
-        if (*f.result.id) { mark('x'); f.sends++; *entered = true; }
-    }
+    mark('a'); f.claims++;
+    if (*f.result.id) { mark('x'); f.sends++; *entered = true; }
     f.us += 40; f.active--;
     return f.result;
 }
-static const StationLoopIO io = {held, provision, settings, token, start, ready, now, cycle, log_line};
+static const StationLoopIO io = {restart, provision, settings, token, start, ready, now, cycle, log_line};
 static void line(const char *p) { while (*p) station_loop_step(&loop, &io, *p++); }
 static void tick(void) { station_loop_step(&loop, &io, -1); }
 static void reset(void) {
@@ -64,9 +61,9 @@ static void check(int claims, int sends) {
 
 static void boot_to_cycle(void) {
     reset(); tick();
-    assert(!strcmp(f.trace, "hstn"));
+    assert(!strcmp(f.trace, "stn"));
     tick(); check(1, 1);
-    assert(!strcmp(f.trace, "hstnmstrchaxlm"));
+    assert(!strcmp(f.trace, "stnmstrcaxlm"));
 }
 
 static void cycle_log(void) {
@@ -98,7 +95,7 @@ static void readiness(void) {
 
 static void start_once(void) {
     reset(); f.failed_start = true; tick(); f.failed_start = false; tick(); tick();
-    assert(!strcmp(f.trace, "hstn")); check(0, 0);
+    assert(!strcmp(f.trace, "stn")); check(0, 0);
 }
 
 static void no_overlap(void) {
@@ -117,39 +114,10 @@ static void poll_interval(void) {
     }
 }
 
-static void stop_claiming(void) {
-    const CycleOutcome stop[] = {CYCLE_CLAIM_UNKNOWN, CYCLE_CANDIDATE, CYCLE_UNKNOWN, CYCLE_NOT_SENT, CYCLE_INVALID_JOB};
-    for (int i = 0; i < 5; ++i) {
-        reset(); f.result.outcome = stop[i]; f.result.hold_failed = i == 1;
-        if (!i || i >= 3) f.result = (CycleResult){.outcome=stop[i]};
-        tick(); tick(); check(1, i == 1 || i == 2);
-        if (i == 1) assert(strstr(f.log, "hold failed"));
-        f.claims = f.sends = 0; f.us += STATION_POLL_US; tick(); tick();
-        assert(f.logs == 1); check(0, 0);
-    }
-}
-
-static void held_boot(void) {
-    for (int bad = 0; bad <= 1; ++bad) {
-        reset(); f.saved = !bad; f.bad_hold = bad; tick(); tick();
-        assert(!strcmp(f.trace, "hl") && strstr(f.log, "staff confirmation needed"));
-        f.saved = f.bad_hold = false; tick(); check(0, 0);
-    }
-}
-
-static void held_reconnect(void) {
-    reset(); tick(); f.offline = true; tick(); f.saved = true; f.offline = false; tick();
-    assert(strstr(f.log, "staff confirmation needed")); check(0, 0);
-    loop = (StationLoop){0}; tick(); tick(); check(0, 0);
-    assert(!strpbrk(f.trace, "ax") && f.logs == 2);
-    reset(); f.result.outcome = CYCLE_UNKNOWN; tick(); tick(); check(1, 1);
-    f.saved = true; loop = (StationLoop){0}; tick(); tick(); check(1, 1);
-}
-
 static void whole_lines(void) {
     reset(); line("token fake-secret"); tick();
-    assert(!strcmp(f.trace, "h")); check(0, 0);
-    line("\n"); assert(!strcmp(f.trace, "hpl") && !strcmp(f.log, "ok"));
+    assert(!strcmp(f.trace, "")); check(0, 0);
+    line("\n"); assert(!strcmp(f.trace, "pl") && !strcmp(f.log, "ok"));
     assert(!memcmp(loop.line, (char[STATION_LINE_MAX]){0}, sizeof loop.line)); check(0, 0);
 }
 
@@ -157,9 +125,9 @@ static void long_line(void) {
     reset();
     for (int i = 0; i < STATION_LINE_MAX; ++i) line("a");
     line("clear all\n");
-    assert(!strcmp(f.trace, "hl") && !strcmp(f.log, "too long")); check(0, 0);
+    assert(!strcmp(f.trace, "l") && !strcmp(f.log, "too long")); check(0, 0);
     for (int i = 1; i < STATION_LINE_MAX; ++i) line("a");
-    line("\n"); assert(!strcmp(f.trace, "hlpl")); check(0, 0);
+    line("\n"); assert(!strcmp(f.trace, "lpl")); check(0, 0);
 }
 
 static void storage_failure(void) {
@@ -175,12 +143,19 @@ static void storage_failure(void) {
 
 static void changed_settings(void) {
     reset(); tick(); line("pass fake-change\n"); tick(); check(0, 0);
-    assert(!strcmp(f.trace, "hstnpl"));
+    assert(!strcmp(f.trace, "stnpl"));
+}
+
+static void poll_again(CycleOutcome outcome) {
+    reset(); f.result = (CycleResult){.outcome=outcome};
+    tick(); tick(); f.us += STATION_POLL_US - 1; tick(); check(1, 0);
+    f.result = (CycleResult){.outcome=CYCLE_CANDIDATE, .id=ID}; f.us++; tick();
+    assert(f.claims == 2 && f.sends == 1);
 }
 
 int main(void) {
     boot_to_cycle(); cycle_log(); missing_settings(); readiness(); start_once();
-    no_overlap(); poll_interval(); stop_claiming(); held_boot(); held_reconnect();
+    no_overlap(); poll_interval(); poll_again(CYCLE_INVALID_JOB); poll_again(CYCLE_CLAIM_UNKNOWN);
     whole_lines(); long_line(); storage_failure(); changed_settings();
-    puts("14 station loop tests passed");
+    puts("13 station loop tests passed");
 }

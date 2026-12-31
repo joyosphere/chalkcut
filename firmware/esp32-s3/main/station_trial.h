@@ -1,8 +1,7 @@
 #pragma once
-#include "station_boot.h"
 #include "station_serial.h"
 
-static StationBoot boot;
+static bool printer_ready;
 static StationLoop loop;
 static StationSerial serial;
 static atomic_bool lost;
@@ -21,14 +20,20 @@ static void input(size_t count, bool fault) {
     }
 }
 
-static void sample(bool pressed, int64_t now) {
-    if (station_boot_sample(&boot, pressed, now) && !loop.stopped && !lost) open_host();
-}
-
 static bool settings(StationSettings *s) {
-    return station_boot_confirmed(&boot) && connected() && !lost && station_provision_read(s);
+    return printer_ready && !lost && station_provision_read(s);
 }
 
 static void step(const StationLoopIO *io) {
-    if (!lost) station_serial_step(&serial, &loop, io);
+    if (lost) return;
+    if (!station_port.client && !loop.stopped) {
+        open_host();
+        io->log("waiting for printer");
+    }
+    if (station_port.gone) { io->restart(); return; }
+    if (!printer_ready && connected() && station_usb_ready(io->restart)) {
+        printer_ready = true;
+        io->log("printer ready");
+    }
+    station_serial_step(&serial, &loop, io);
 }

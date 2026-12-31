@@ -14,7 +14,7 @@
 #define CLEAN FIRST("0","0") REST
 enum { START = 200, END = START + 10000000 };
 typedef struct {
-    bool held, empty, lost, storage, refused, uncertain, slow, query_error, ambiguous, offline, stuck, delayed;
+    bool empty, lost, refused, uncertain, slow, query_error, ambiguous, offline, delayed, decoded;
     esp_err_t attempt;
     const char *body, *input[5];
     int64_t last_at;
@@ -25,19 +25,13 @@ static int tests, failures, n, reads, claims, sends, reports;
 static int64_t time_us, times[64], query_us;
 static char logbook[65];
 static CycleBuffer buf;
-// h held, c claim, ? unidentified, + hold, a attempt, t time, s send, b begin,
-// r read, q query, p proof, e end (x truncated), - clear, R report, ! bad argument.
+// c claim, a attempt, t time, s send, b begin,
+// r read, q query, p proof, e end (x truncated), R report, ! bad argument.
 static void mark(char op) {
     assert(n < 64);
     logbook[n] = op;
     times[n++] = time_us;
     logbook[n] = 0;
-}
-static bool held(void *p) { mark('h'); return ((Scenario *)p)->held; }
-static bool unidentified(void *p) { mark('?'); return ((Scenario *)p)->held = !s.storage; }
-static bool hold(void *p, const char *id) { mark(strcmp(id, ID) ? '!' : '+'); return ((Scenario *)p)->held = !s.storage; }
-static bool clear(void *p, const char *id) {
-    mark(s.held && !strcmp(id, ID) ? '-' : '!'); ((Scenario *)p)->held = s.stuck; return !s.stuck;
 }
 static TrialResult claim(StationServer server, StationClaim *out) {
     mark(server.port == 443 ? 'c' : '!'); claims++;
@@ -52,10 +46,10 @@ static TrialResult report(StationServer server, const char *id, size_t len) {
     return s.offline ? TRIAL_UNKNOWN : TRIAL_RECORDED;
 }
 esp_err_t station_attempt_claim(const char *id, size_t len) {
-    mark(s.held && len == 36 && !strcmp(id, ID) ? 'a' : '!'); time_us = START; return s.attempt;
+    mark(len == 36 && !strcmp(id, ID) ? 'a' : '!'); time_us = START; return s.attempt;
 }
 static StationTransfer send_label(void *p, const StationPayload *v) {
-    mark(p == &s && s.held && v->bytes == buf.label && v->size == 4635 && !strcmp(v->id, ID) ? 's' : '!');
+    mark(p == &s && v->bytes == buf.label && v->size == 4635 && !strcmp(v->id, ID) ? 's' : '!');
     sends++; time_us = s.slow ? END : START + 10;
     return s.refused ? REJECTED_BEFORE_SEND : s.uncertain ? TRANSFER_UNCERTAIN : TRANSFER_ACCEPTED;
 }
@@ -82,7 +76,7 @@ StationObservation begin(const char *id, size_t len, int64_t start) {
 bool finish(StationReplyParser *parser, StationReply *reply) {
     bool cut = station_reply_end(parser, reply); mark(cut ? 'x' : 'e'); return cut;
 }
-static const CycleIO io = {&s, {.port=443}, claim, report, held, unidentified, hold, clear,
+static const CycleIO io = {&s, {.port=443}, claim, report,
                            send_label, now, read_in, query, proven};
 static const StationMarker markers[] = {{"trial", BITS}, {"trial", "1111"}};
 static void check(int line, const char *name, CycleOutcome want, const char *trace, int64_t at, Scenario test) {
@@ -90,18 +84,10 @@ static void check(int line, const char *name, CycleOutcome want, const char *tra
     n = reads = claims = sends = reports = time_us = query_us = 0;
     logbook[0] = 0;
     CycleResult r = station_cycle(&io, markers, 2, &buf);
-    bool ok = claims <= 1 && sends <= 1 && reports <= 1 && (!strchr(logbook, '-') || r.outcome == CYCLE_CANDIDATE)
-        && !strcmp(logbook, trace) && n && times[n-1] == at && r.outcome == want && r.hold_failed == (s.storage || s.stuck)
-        && !strcmp(r.id, strchr(trace, '+') ? ID : "") && r.recorded == (reports && !s.offline);
-    bool must_hold = test.held || (!test.storage && (strchr(trace, '?') || strchr(trace, '+')) &&
-                                  (want != CYCLE_CANDIDATE || test.stuck));
-    ok &= s.held == must_hold;
-    if (s.held) {
-        int before = n;
-        CycleResult again = station_cycle(&io, markers, 2, &buf);
-        ok &= again.outcome == CYCLE_HELD && s.held && !strcmp(logbook + before, "h")
-            && claims <= 1 && sends <= 1 && reports <= 1;
-    }
+    bool ok = claims <= 1 && sends <= 1 && reports <= 1
+        && !strcmp(logbook, trace) && n && times[n-1] == at && r.outcome == want
+        && !strcmp(r.id, strchr(trace, 'a') || s.decoded ? ID : "")
+        && r.recorded == (reports && !s.offline);
     tests++;
     if (!ok) {
         failures++;
@@ -109,21 +95,18 @@ static void check(int line, const char *name, CycleOutcome want, const char *tra
     }
 }
 #define CHECK(name,result,trace,at,...) check(__LINE__, #name, CYCLE_##result, trace, at, (Scenario){__VA_ARGS__})
-#define SENT "hc+atsbt"
+#define SENT "catsbt"
 #define ASK SENT "rtqt"
-#define CLEAN_END ASK "rtpte-R"
+#define CLEAN_END ASK "rtpteR"
 int main(void) {
-    CHECK(already_held, HELD, "h", 0, .held=true);
-    CHECK(empty, NO_JOB, "hc", 0, .empty=true);
-    CHECK(claim_lost, CLAIM_UNKNOWN, "hc", 0, .lost=true);
-    CHECK(wrong_version, INVALID_JOB, "hc?", 0, .body=BODY("01a2b378-bb04-4072-91df-cfcf6d1aa32c",BITS));
-    CHECK(untrusted, INVALID_JOB, "hc?", 0, .body=BODY(ID,"0000"));
-    CHECK(unidentified_failed, INVALID_JOB, "hc?", 0, .body="{}", .storage=true);
-    CHECK(label_failed, INVALID_JOB, "hc+", 0, .body=BODY(ID,"1111"));
-    CHECK(hold_failed, NOT_SENT, "hc+", 0, .storage=true);
-    CHECK(blocked, NOT_SENT, "hc+a", 0, .attempt=ESP_ERR_INVALID_ARG);
-    CHECK(no_attempt, UNKNOWN, "hc+a", 0, .attempt=ESP_ERR_INVALID_STATE);
-    CHECK(refused, NOT_SENT, "hc+atsR", 210, .refused=true);
+    CHECK(empty, NO_JOB, "c", 0, .empty=true);
+    CHECK(claim_lost, CLAIM_UNKNOWN, "c", 0, .lost=true);
+    CHECK(wrong_version, INVALID_JOB, "c", 0, .body=BODY("01a2b378-bb04-4072-91df-cfcf6d1aa32c",BITS));
+    CHECK(untrusted, INVALID_JOB, "c", 0, .body=BODY(ID,"0000"));
+    CHECK(label_failed, INVALID_JOB, "c", 0, .body=BODY(ID,"1111"), .decoded=true);
+    CHECK(blocked, NOT_SENT, "ca", 0, .attempt=ESP_ERR_INVALID_ARG);
+    CHECK(no_attempt, UNKNOWN, "ca", 0, .attempt=ESP_ERR_INVALID_STATE);
+    CHECK(refused, NOT_SENT, "catsR", 210, .refused=true);
     CHECK(silence, UNKNOWN, SENT "rteR", END, .uncertain=true);
     CHECK(send_timeout, UNKNOWN, SENT "eR", END, .slow=true);
     CHECK(disconnect, UNKNOWN, SENT "rteR", 220, .input={"disconnect"});
@@ -138,14 +121,12 @@ int main(void) {
     CHECK(expired, UNKNOWN, ASK "rteR", END, .input={HV,CLEAN}, .last_at=END);
     CHECK(late, UNKNOWN, ASK "rteR", END+1, .input={HV,CLEAN}, .last_at=END+1);
     CHECK(before_expiry, CANDIDATE, CLEAN_END, END-1, .input={HV,CLEAN}, .last_at=END-1);
-    CHECK(candidate, CANDIDATE, ASK "rtrtpte-R", 241, .input={HV,FIRST("0","0"),REST}, .first=2);
-    CHECK(initial_then_match, CANDIDATE, SENT "rtptrtqtrtpte-R", 241, .input={CLEAN,HV,CLEAN});
-    CHECK(pending, CANDIDATE, ASK "rtptqtrtpte-R", 242, .input={HV,FIRST("0","1") REST,CLEAN});
+    CHECK(candidate, CANDIDATE, ASK "rtrtpteR", 241, .input={HV,FIRST("0","0"),REST}, .first=2);
+    CHECK(initial_then_match, CANDIDATE, SENT "rtptrtqtrtpteR", 241, .input={CLEAN,HV,CLEAN});
+    CHECK(pending, CANDIDATE, ASK "rtptqtrtpteR", 242, .input={HV,FIRST("0","1") REST,CLEAN});
     CHECK(report_lost, CANDIDATE, CLEAN_END, 231, .input={HV,CLEAN}, .offline=true);
-    CHECK(clear_failed, CANDIDATE, CLEAN_END, 231, .input={HV,CLEAN}, .stuck=true);
-    CHECK(tick, CANDIDATE, SENT "rtrtqtrtpte-R", 241, .input={"",HV,CLEAN});
+    CHECK(tick, CANDIDATE, SENT "rtrtqtrtpteR", 241, .input={"",HV,CLEAN});
     CHECK(unknown_report_lost, UNKNOWN, SENT "rteR", END, .offline=true);
-    CHECK(label_hold_failed, INVALID_JOB, "hc+", 0, .body=BODY(ID,"1111"), .storage=true);
     CHECK(proof_timeout, UNKNOWN, ASK "rtpteR", END, .input={HV,CLEAN}, .delayed=true);
     printf("%d tests, %d failures\n", tests, failures);
     return failures != 0;
