@@ -48,36 +48,26 @@ static bool candidate(const CycleIO *io, CycleBuffer *buf, int64_t start) {
 }
 
 CycleResult station_cycle(const CycleIO *io, const StationMarker *markers, size_t count, CycleBuffer *buf) {
-    void *ctx = io->ctx;
-    CycleResult result = {.outcome=CYCLE_HELD};
-    if (io->held(ctx)) return result;
+    CycleResult result = {0};
     TrialResult claim = io->claim(io->server, &buf->claim);
     if (claim != TRIAL_BODY) {
         result.outcome = claim == TRIAL_EMPTY ? CYCLE_NO_JOB : CYCLE_CLAIM_UNKNOWN;
         return result;
     }
     result.outcome = CYCLE_INVALID_JOB;
-    if (!station_job_decode(claim, &buf->claim, markers, count, &buf->job)) {
-        result.hold_failed = !io->unidentified(ctx);
-        return result;
-    }
+    if (!station_job_decode(claim, &buf->claim, markers, count, &buf->job)) return result;
     memcpy(result.id, buf->job.id, sizeof result.id);
     StationPayload payload;
     size_t size = station_label(&buf->job, buf->label, sizeof buf->label, &payload);
-    result.hold_failed = !io->hold(ctx, result.id);
     if (!size) return result;
     result.outcome = CYCLE_NOT_SENT;
-    if (result.hold_failed) return result;
 
     // UNKNOWN can also mean a failed attempt claim. Only transmit sets start.
     Transmission tx = {io, -1};
     StationResult dispatch = station_dispatch(result.id, 36, true, payload, transmit, &tx);
     if (dispatch == DISPATCH_UNKNOWN) {
         result.outcome = CYCLE_UNKNOWN;
-        if (tx.start >= 0 && candidate(io, buf, tx.start)) {
-            result.outcome = CYCLE_CANDIDATE;
-            result.hold_failed = !io->clear(ctx, result.id);
-        }
+        if (tx.start >= 0 && candidate(io, buf, tx.start)) result.outcome = CYCLE_CANDIDATE;
     }
     if (tx.start >= 0) result.recorded = io->report(io->server, result.id, 36) == TRIAL_RECORDED;
     return result;

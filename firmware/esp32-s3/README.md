@@ -181,7 +181,7 @@ cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/token main/station_token.c test/
 
 격리 시험에서 실행 중에 받은 작업에는 [station_attempt_claim](main/station_attempt.h)을 쓴다. 기존 고정 작업 앱은 이 함수를 호출하지 않는다. E3에서 다음 순서로 연결한다.
 
-1. 기존 NVS를 지우지 않고 초기화한다. 프린터 보류와 작업 수신 권한을 먼저 확인한다. C08이면 다음 작업도 보내지 않는다.
+1. 기존 NVS를 지우지 않고 초기화한다. [프린터 준비 상태](#부팅마다-프린터-확인)와 작업 수신 권한을 먼저 확인한다.
 2. 첫 인쇄 데이터 전송 직전에 작업 ID와 원문 바이트 수를 넘긴다. 소문자 UUIDv7 36바이트만 받는다. 끝의 널 문자는 길이에 포함하지 않는다.
 3. 저장과 커밋이 모두 끝나 `ESP_OK`를 받은 호출만 한 번 전송할 수 있다. 중복·동시 호출이나 저장 오류가 있으면 전송하지 않는다. 자동 재시도하지 않는다. 기록 자체는 실제 전송이나 출력 완료의 증거가 아니다.
 
@@ -193,9 +193,9 @@ cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/token main/station_token.c test/
 
 [station_dispatch](main/station_dispatch.h)는 인증과 검증이 끝난 합성 작업 한 건을 받는다. 호출자가 작업을 직렬로 처리하고 해당 작업의 전송 허용 여부를 매번 확인한다. 렌더링할 때 사용한 ID와 결과 바이트를 함께 보관하고 호출이 끝날 때까지 바꾸지 않는다. 함수는 인쇄 명령 안의 ID를 다시 해석하지 않는다.
 
-1. 프린터가 보류 중이거나 전송 함수와 인쇄 데이터가 준비되지 않았거나 작업 ID와 데이터의 ID가 일치하지 않으면 기록 전에 멈춘다. ID 형식 오류도 `DISPATCH_BLOCKED`로 반환한다. 이번 호출을 막았다는 의미다.
+1. 호출자가 프린터 준비를 확인하지 않았거나 전송 함수와 인쇄 데이터가 준비되지 않았거나 작업 ID와 데이터의 ID가 일치하지 않으면 기록 전에 멈춘다. ID 형식 오류도 `DISPATCH_BLOCKED`로 반환한다. 이번 호출을 막았다는 의미다.
 2. 시도 기록을 커밋하면 기록한 ID와 데이터를 동기 전송 함수에 한 번 넘긴다. 전송 함수는 재시도하거나 인자를 보관하지 않는다. 전송 시작 전에 거부했음을 입증할 때만 `DISPATCH_NOT_SENT`를 반환한다. 이때도 시도 기록은 남는다.
-3. 중복, 저장 오류, 부분 전송, 응답 유실과 전송 수락은 모두 `DISPATCH_UNKNOWN`으로 남긴다. 출력 완료를 판정하거나 보류를 해제하지 않는다. 기존 시험 앱에는 연결하지 않았다.
+3. 중복, 저장 오류, 부분 전송, 응답 유실과 전송 수락은 모두 `DISPATCH_UNKNOWN`으로 남긴다. 출력 완료 여부는 판정하지 않는다.
 
 이 디렉터리에서 합성 라벨 두 개를 오프라인으로 만들고 저장소와 전송을 대역으로 시험한다. [실물 대조](T17.md#e3f-작업별-단일-전송)는 별도로 진행한다.
 
@@ -214,7 +214,7 @@ cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/attempt -I"$out" main/station_at
 - [ESP-TLS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/protocols/esp_tls.html)가 CA와 호스트 이름을 검증한다. 요청마다 NVS에서 토큰을 읽어 Authorization 헤더에만 넣고 빈 POST를 한 번 보낸다. 리디렉션과 재시도는 없다.
 - `station_claim`은 `/trial/claim`의 빈 204를 작업 없음으로 구분한다. 200은 길이가 명시되거나 청크가 끝난 본문 1~512바이트를 길이와 함께 돌려준다. 문자열 종단은 보장하지 않는다. 후속 단계에서 JSON의 `jobId`, `markerBits`, `dictionaryVersion`을 검증한 뒤에만 사용한다.
 - `station_report`는 소문자 표준 UUIDv7 36바이트만 `/trial/attempt/` 뒤에 붙인다. 빈 204만 시도 기록을 확인한 것으로 본다. 인쇄 완료와는 별개다.
-- 응답 전체는 헤더와 청크 구분자를 포함해 2,048바이트로 제한한다. 연결 시작 후 5초부터는 응답을 인정하지 않는다. 입출력 제한도 5초지만 동기 DNS 조회나 진행 중인 SDK 호출 때문에 함수 반환은 더 늦어질 수 있다. 출력 판정 시간과는 별개다. 연결 실패·응답 잘림·거부·저장 오류 등은 모두 `TRIAL_UNKNOWN`이다. 미전송을 확정하거나 보류를 해제하지 않는다.
+- 응답 전체는 헤더와 청크 구분자를 포함해 2,048바이트로 제한한다. 연결 시작 후 5초부터는 응답을 인정하지 않는다. 입출력 제한도 5초지만 동기 DNS 조회나 진행 중인 SDK 호출 때문에 함수 반환은 더 늦어질 수 있다. 출력 판정 시간과는 별개다. 연결 실패·응답 잘림·거부·저장 오류 등은 모두 `TRIAL_UNKNOWN`이다. 미전송을 확정하지 않는다.
 
 [호스트 시험](test/client/host.c)은 ESP-IDF v5.5.7의 HTTP 해석기와 실제 전송 함수를 사용한다. TLS·시계·토큰 읽기만 대역으로 바꾼다. 사용하지 않는 함수도 링크하도록 검사 빌드에서만 두 기호를 지정한다.
 
@@ -236,7 +236,7 @@ xtensa-esp32s3-elf-nm "$dir/chalkcut_e2v.elf" | grep -E ' T (station_claim|stati
 1. 인쇄 데이터 전송을 시작할 때 소문자 UUIDv7 36바이트와 단조 시각으로 한 번만 초기화한다. 한 작업의 이벤트를 마이크로초 단위로 순서대로 전달하고 쓰지 않는 필드는 0으로 둔다. 응답이 없어도 시작 후 10초에 `OBS_TICK`을 전달한다. 10초가 되는 순간부터는 결과 불명이다.
 2. 작업 ID가 일치하면 `OBS_QUERY_HS`를 반환한다. 상태만 새로 조회하고 전송을 확인한 시각을 `OBS_HS_SENT`로 전달한다. 상태 응답의 `query_us`에는 해당 전송 시각을 넣는다. 초기 조회는 0으로 구분한다. ID 응답 전에 받은 최초의 초기 상태는 오류가 없으면 정상이든 잔여 작업이든 근거로 쓰지 않고 무시한 뒤 ID 응답을 계속 기다린다. 초기 상태의 오류, 두 번째 초기 상태, ID 응답 뒤에 도착한 초기 상태는 결과 불명이다.
 3. 조회 시각은 호출자가 입증해야 한다. 응답 도착 순서만으로 최근 조회 시각을 붙이지 않는다. 응답이 조회 전부터 들어왔거나 어느 조회의 응답인지 알 수 없으면 `OBS_MALFORMED`로 전달한다. 오류 없이 작업이 남았으면 같은 기한 안에서 상태만 다시 조회한다. 오류와 잔여 작업이 모두 없을 때만 `OBS_HS_CLEAN`을 쓴다.
-4. `OBS_CANDIDATE`는 한 번만 기록한다. `OBS_UNKNOWN`과 후보 모두 관찰을 끝낸다. 어느 쪽도 인쇄 재전송, 보류 해제, 자동 완료나 영상 귀속을 허용하지 않는다. [실물 대조](T17.md#e3o-출력-후-상태-판정)는 별도다.
+4. `OBS_CANDIDATE`는 한 번만 기록한다. `OBS_UNKNOWN`과 후보 모두 관찰을 끝낸다. 어느 쪽도 인쇄 재전송, 자동 완료나 영상 귀속을 허용하지 않는다. [실물 대조](T17.md#e3o-출력-후-상태-판정)는 별도다.
 
 이 디렉터리에서 기존 합성 견본 두 개로 [호스트 시험](test/observation/host.c)을 실행한다. 마지막 명령은 ESP-IDF 환경에서 독립적으로 컴파일한다.
 
@@ -271,7 +271,7 @@ RASTER_HOST="$out/raster" node --test test/raster/raster.test.mjs
 
 ## E3J 인수 응답 검증
 
-[검증 함수](main/station_job.h)에 같은 요청의 결과와 본문, 호출자가 별도로 준비한 신뢰 목록을 전달한다. 결과 저장 공간은 입력과 겹치지 않게 준비한다. 성공한 경우에만 작업 ID, 무늬와 사전 버전을 복사한 결과를 쓴다. 실패하면 결과를 비우며 재요청이나 프린터 보류 해제를 허용하지 않는다.
+[검증 함수](main/station_job.h)에 같은 요청의 결과와 본문, 호출자가 별도로 준비한 신뢰 목록을 전달한다. 결과 저장 공간은 입력과 겹치지 않게 준비한다. 성공한 경우에만 작업 ID, 무늬와 사전 버전을 복사한 결과를 쓴다. 실패하면 결과를 비우고 해당 작업을 전송하지 않는다.
 
 - `TRIAL_BODY`의 명시된 길이 안에서 [격리 서버](../../apps/api/nfc-checkin/station-job-claim.ts)의 세 문자열을 순서와 관계없이 한 번씩만 읽는다. JSON 공백 외에 추가 데이터나 이스케이프를 허용하지 않는다. 작업 ID는 소문자 UUIDv7, 사전 버전은 영문·숫자·점·밑줄·하이픈으로 구성된 빈 문자열이 아닌 값이어야 한다.
 - 무늬는 정사각형을 이루는 0과 1이고 사전 버전과 함께 목록의 한 항목과 일치해야 한다. 76mm 합성 견본은 테두리를 제외한 6×6을 행 순서로 읽고 검정은 1로 표시한다. 비트를 변환하지 않는다. [원장 설명](../../packages/db/README.md)은 검정을 0으로 표기하므로 통합 전에 합성 입력과 렌더러의 기준을 대조한다. 시험 문자열로 사전을 선택하지 않는다.
@@ -390,15 +390,14 @@ python test/layout.py --response 76 "$dir"
 
 [단일 작업 함수](main/station_cycle.h)는 프린터 한 대를 한 호출자가 직렬로 관리한다고 가정한다. 호출자는 신뢰한 서버와 `station_claim`·`station_report`, 신뢰한 사전 목록, 전용 `CycleBuffer`, 동기식 장치 함수를 제공한다. 본문 512바이트, 검증한 작업 1,061바이트, 라벨 4,635바이트와 응답 해석 상태 92바이트를 호출자 버퍼에 둔다. 길이와 정렬 공간도 필요하다. 함수는 힙을 사용하지 않으며 로그를 남기지 않는다.
 
-1. 장치가 보류 중이면 기존 보류를 건드리지 않고 돌아온다. 보류를 읽지 못해도 보류 중으로 응답해야 한다. 보류가 없을 때만 한 번 인수한다. 빈 응답은 작업 없음이다. 인수 여부가 불명확하면 장치에 보류를 쓰지 않으며 호출자는 이번 부팅에서 인수를 중단한다.
-2. 인수한 본문을 검증하지 못하면 ID 없이 보류한다. 검증을 통과하면 라벨 조립을 시도하고 성공 여부와 관계없이 그 작업 ID로 보류한다. 조립이나 보류 저장에 실패하면 전송하지 않는다. 보류를 저장하거나 해제하는 함수는 커밋해야 성공을 반환한다. `hold_failed`가 참이면 호출자는 이번 부팅에서 인수를 중단한다.
-3. 장치 보류를 저장한 뒤 `station_dispatch`를 한 번 호출한다. 시도 기록을 저장해야 전송 함수에 진입한다. 차단되거나 시도 기록이 거절되면 관찰과 보고를 모두 생략한다. 전송 함수가 첫 바이트를 보내기 전에 거부하면 관찰을 생략하고 시도를 한 번 보고한다.
+1. [프린터가 준비된 뒤](#부팅마다-프린터-확인) 한 번 인수한다. 빈 응답은 작업 없음이다. 인수 결과를 모르거나 본문 검증과 라벨 조립에 실패하면 전송과 보고를 생략한다.
+2. 검증이 끝난 작업은 `station_dispatch`에 한 번 넘긴다. [시도 기록](#e3m-작업별-시도-기록)에 작업 ID를 커밋해야 전송 함수에 진입한다. 이미 기록한 ID이거나 저장에 실패하면 전송과 보고를 생략한다.
+3. 전송 함수가 첫 바이트를 보내기 전에 거부하면 관찰을 생략하고 시도를 한 번 보고한다.
 4. 전송 함수 진입 직전의 단조 시각부터 10초를 센다. 전송 시간도 포함한다. [마이크로초 시계](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/esp_timer.html#obtaining-current-time)를 사용하고 읽기와 상태 조회는 전달받은 절대 기한을 지킨다. 읽기 한 번에 순번이 증가하는 IN 전송 한 개를 전달하고 다음 읽기까지 바이트를 보존한다. 빈 입력은 시각 확인이고 거짓은 연결 종료다. 응답이 없어도 기한에 깨어나야 한다.
 5. [판정 함수](main/station_observation.h)가 요청할 때만 `~HS`를 보내고 전송을 확인한 시각을 기록한다. `proven`은 첫 전송부터 마지막 전송까지 수신 기록과 조회 기록을 대조한다. 초기 조회에는 0을 쓴다. 조회 전에 시작했거나 도착 순서 외에 출처를 입증할 근거가 없으면 형식 오류로 처리한다. 작업 ID가 일치하는 `^HV` 뒤 새로 조회한 상태에 오류와 잔여 작업이 없고 출처 확인까지 10초 안에 끝나야 후보다. 잔여 작업이 있으면 같은 기한 안에서 상태만 다시 조회한다. 후보나 결과 불명이 되면 즉시 관찰을 끝내고 잘린 응답을 한 번 확인한다. 10초가 되는 순간부터 결과는 불명이다.
-6. 후보일 때만 이번 호출에서 같은 ID로 설정한 장치 보류를 해제한다. 출력 완료나 다음 출력 허가를 뜻하지 않는다. 서버가 인수 때 설정한 프린터 보류는 그대로여서 해당 암장의 출력 관리 권한이 있는 직원이 이전 출력물 처리와 대기 작업 없음을 확인할 때까지 다음 인수는 작업 없음으로 돌아온다. 이 함수는 기존 보류나 결과 불명에 따른 보류를 해제하지 않는다.
-7. 전송 함수에 진입했다면 관찰이 끝난 뒤 또는 전송 전 거부 직후 한 번만 시도를 보고한다. 보고가 실패해도 판정과 보류는 바뀌지 않는다. 반환값에는 결과, 검증한 ID(없으면 빈 문자열), 서버의 시도 기록 확인 여부와 보류 처리 실패 여부만 담는다. 인수 5초, 관찰 10초, 보고 5초는 별개다. 로컬 처리와 동기 DNS 조회 등 진행 중인 호출 때문에 전체 반환 시간은 20초를 넘을 수 있다.
+6. 전송 함수에 진입했다면 시도를 한 번만 보고한다. 서버에는 작업 ID만 전달한다. 보고 실패로 판정은 바뀌지 않는다. 반환값은 결과, 검증한 ID(없으면 빈 문자열), 서버의 시도 기록 확인 여부다. 인수 5초, 관찰 10초, 보고 5초는 별개다. 로컬 처리와 동기 DNS 조회 등으로 전체 반환 시간은 20초를 넘을 수 있다.
 
-이 디렉터리에서 [호스트 시험](test/cycle/host.c)을 실행한다. 전송·시계·조회 출처·보류·시도 저장·서버 요청을 대역으로 바꿔 호출 순서와 시각을 기록한다. 앱과 빌드 목록, 실제 보류 저장소, 네트워크와 USB에는 연결하지 않았다. [실물 대조](T17.md#스테이션의-단일-작업-처리)가 남아 있다.
+이 디렉터리에서 [호스트 시험](test/cycle/host.c)을 실행한다. 전송·시계·조회 출처·시도 저장·서버 요청을 대역으로 바꿔 호출 순서와 시각을 기록한다. [실물 대조](T17.md#스테이션의-단일-작업-처리)는 미실행이다.
 
 ```sh
 sh test/cycle/run.sh "$(mktemp -d)"
@@ -407,47 +406,10 @@ out=$(mktemp -d)
 xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station_cycle.c -o "$out/station_cycle.o"
 ```
 
-## 재부팅 뒤 프린터 보류
+<a id="재부팅-뒤-프린터-보류"></a>
+<a id="프린터-보류-시험"></a>
 
-[프린터 보류 모듈](main/station_hold.h)은 한 대의 프린터에 대해 호출자가 다음 순서를 직렬로 지킬 때 쓴다. 기존 시험 앱과 서버에는 아직 연결하지 않았다.
-
-1. NVS를 지우지 않고 초기화하고 부팅마다 `StationHold boot = {0};`을 한 번 준비한다. 시작할 때와 매번 인수하기 직전에 `station_hold_check(&boot, id)`를 호출한다. 37바이트 버퍼에 보류된 작업 ID가 나오며, ID가 없거나 읽지 못하면 빈 문자열이 나온다. 반환값이 참이면 접수와 전송을 모두 중단한다. 거짓이어도 서버의 보류와 수신 권한을 따로 확인한다.
-2. 인수 요청 자체의 결과가 불명확하면 호출자가 이번 부팅 동안 추가 인수를 막는다. 이 경우 장치에 새 기록을 쓰지 않는다. 인수 본문을 받았지만 `station_job_decode` 검증에 실패하면 `station_hold_unidentified`로 ID 없는 보류를 커밋하고 중단한다. 저장에 실패해도 전송하거나 다음 작업을 받지 않는다.
-3. 소문자 UUIDv7 36바이트로 `station_hold_set`을 호출한다. 저장과 커밋에 모두 성공한 호출만 해당 작업에 한해 [단일 전송](#e3f-작업별-단일-전송)을 한 번 허용한다. 실패하면 첫 바이트도 보내지 않는다. 검증을 마친 같은 작업을 `station_dispatch`에 넘기면 내부에서 `station_attempt_claim`이 [시도 기록](#e3m-작업별-시도-기록)을 커밋한 뒤 전송한다. 호출자가 시도를 이중으로 기록하지 않는다.
-4. 이번 시도를 마칠 때 `station_hold_finish`를 한 번 호출한다. [출력 후 상태 판정](#e3o-출력-후-상태-판정)이 10초 안에 작업 ID와 후속 상태를 대조해 돌려준 `OBS_CANDIDATE`만 같은 작업의 정상 출력 후보로 기록한다. 작업별 보류를 설정한 뒤 미전송이나 결과 불명으로 끝나면 `OBS_UNKNOWN`으로 마치고 보류를 남긴다. 저장 오류가 나면 중단한다. 재시도하지 않는다.
-5. 후보를 기록해 해제하는 범위는 이번 시도의 장치 보류뿐이다. 재부팅 이전의 보류나 결과 불명으로 끝난 보류는 해제할 수 없다. 시간 경과, 용지 보충, 일시 정지 해제, 준비 표시와 늦은 응답으로 재개하지 않는다. [서버의 프린터 보류와 발급별 판단](../../docs/nfc-checkin-plan.md#출력-판정과-복구)은 별도로 유지한다. 직원 확인 기능과 정상 완료·영상 귀속 처리는 포함하지 않는다.
-
-### 저장 중 전원이 끊기는 경우
-
-`cc_hold`의 `job` 키 하나에 상태 1바이트와 작업 ID 36바이트를 함께 쓴다. ID가 없으면 36바이트를 모두 0으로 채운다. 키를 지워서 해제하지 않는다. [Espressif의 NVS 문서](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)와 [v5.5.7의 커밋 구현](https://github.com/espressif/esp-idf/blob/v5.5.7/components/nvs_flash/src/nvs_handle_simple.cpp#L101-L106)에 따라 커밋 전의 쓰기도 남을 수 있다고 본다.
-
-| 마지막으로 온전히 저장된 값 | 다음 부팅에서의 판단 |
-|---|---|
-| 새 보류를 쓰기 전의 값 | 새 보류 커밋이 성공하지 않아 이번 작업은 전송할 수 없다. |
-| `H`와 ID | 보류한다. 커밋 결과를 받지 못했어도 보류한다. |
-| `U`와 0으로 채운 36바이트 | ID를 확인할 수 없는 인수 본문이다. 어떤 작업의 후보로도 해제할 수 없다. |
-| `P`와 ID | 후보를 기록하는 중이므로 보류한다. 후보 커밋이 성공해야 해제 쓰기를 시작한다. |
-| `C`와 ID | 후보와 해제가 모두 남았으므로 장치 보류가 없다. 마지막 커밋의 응답만 유실돼도 저장된 값은 같다. |
-
-유형·길이·상태·ID 오류, 읽기 실패와 기존 네임스페이스의 키 누락은 모두 보류한다. 같은 부팅에서 확인한 네임스페이스가 없어져도 보류한다. 재부팅 전에 네임스페이스 전체가 사라지면 최초 사용과 구별할 수 없다.
-
-고정 시험 기록, 시험 토큰 및 `cc_jobs`와 24 KiB NVS 파티션을 공유하며 다른 네임스페이스에는 접근하지 않는다. [NVS 항목 배치](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/storage/nvs_flash.html#structure-of-entry)와 [v5.5.7의 블롭 분할 조건](https://github.com/espressif/esp-idf/blob/v5.5.7/components/nvs_flash/src/nvs_storage.cpp#L291-L324)에 따르면 37바이트 블롭 하나에 색인 1개, 헤더 1개, 데이터 2개가 든다. 네임스페이스 1개를 더하면 평소 5개, 교체 중 이전 값과 새 값이 공존할 때 최대 9개다. 보류부터 해제까지 세 번 쓰면 12개를 새로 쓰며 폐기된 항목은 페이지를 회수할 때까지 공간을 차지한다. 공간이 부족하면 지우지 않고 시험을 중단한다.
-
-### 프린터 보류 시험
-
-[호스트 시험](test/hold/host.c)은 읽기 전용 열기와 블롭을 지원하는 [기존 NVS 선언](test/token/nvs.h)을 사용한다. 시도 기록 시험은 `cc_jobs` 전용이라 보류 시험에서 별도로 쓰기 전후의 저장 값과 커밋 오류를 재현한다. 전송 순서는 대역 호출부에서 검사한다. 마지막 두 명령은 ESP-IDF 환경에서 임시 설정을 생성하고 실제 NVS 헤더로 모듈만 컴파일한다. [실물 대조](T17.md#재부팅-뒤-프린터-보류)는 남아 있다.
-
-```sh
-out=$(mktemp -d)
-cc -std=c11 -Wall -Wextra -Werror -Imain -Itest/token main/station_hold.c test/hold/host.c -o "$out/hold"
-"$out/hold"
-out=$(mktemp -d)
-cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all -Imain -Itest/token main/station_hold.c test/hold/host.c -o "$out/hold"
-"$out/hold"
-out=$(mktemp -d)
-idf.py -B "$out" -D SDKCONFIG="$out/sdkconfig" -D TRIAL_MM=72 reconfigure
-xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out/config" -I"$IDF_PATH/components/nvs_flash/include" -I"$IDF_PATH/components/esp_common/include" -c main/station_hold.c -o "$out/station_hold.o"
-```
+P45에 따라 장치 보류를 저장하거나 읽지 않는다. 재부팅 뒤에도 [시도 기록](#e3m-작업별-시도-기록)은 유지하며, [준비 확인](#부팅마다-프린터-확인)부터 다시 시작한다.
 
 ## 스테이션 접속 설정과 토큰 관리
 
@@ -471,7 +433,7 @@ xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out/config"
 
 - 호출자가 NVS를 초기화하고 한 번에 한 작업만 수행한다. LF를 포함해 최대 265바이트인 쓰기 가능한 한 줄을 `station_provision`에 넘긴다. LF가 없으면 첫 조각을 거부하고 다음 LF까지 조각마다 호출해 버린다. 폐기 중에는 `NULL`을 반환한다. 한 번에 여러 줄을 넘기지 않는다. 응답은 다음 호출 전까지 유효하며 LF는 호출자가 붙인다. 입력 버퍼와 사용이 끝난 결과는 호출자가 즉시 지운다.
 - [ESP-IDF v5.5.7의 Wi-Fi 필드 크기](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/include/esp_wifi_types_generic.h#L567-L568)와 [WPA 개인용 암호 형식](https://github.com/espressif/esp-idf/blob/v5.5.7/components/wpa_supplicant/src/wps/wps.h#L746-L749)을 따른다. `station_provision_read`는 세 값을 매번 다시 읽고 모두 유효할 때만 성공한다. 실패하면 출력 전체를 비운다. 결과 `s`에서 `StationNetConfig`에 `s.ssid`, `s.password`와 별도 시각 서버를 전달한다. `StationServer`에는 `s.host`, 검증할 CA, `s.port`를 전달한다. 시각 서버의 수명은 [네트워크 준비 판정](#스테이션의-네트워크-준비-판정) 규칙을 따른다.
-- 기존 24 KiB 파티션의 `cc_net`에 세 값을 별도 키로 저장한다. 토큰은 기존 저장 모듈만 사용한다. 시도 기록과 출력 보류 상태를 보존하기 위해 파티션을 통째로 쓰거나 지우지 않는다. [NVS API](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)에 따라 각 변경을 커밋한다. 등록·교체에 실패하면 해당 키만 삭제해 커밋하고, 삭제까지 실패하면 이번 부팅에서 해당 설정을 차단한다. 이 차단은 기존 토큰 모듈을 직접 호출하는 경로에는 적용되지 않는다. 저장 오류가 나면 통신을 중단하고 문제를 해결한 뒤 설정과 자격을 다시 등록한다.
+- 기존 24 KiB 파티션의 `cc_net`에 세 값을 별도 키로 저장한다. 토큰은 기존 저장 모듈만 사용한다. 시도 기록을 보존하기 위해 파티션을 통째로 쓰거나 지우지 않는다. [NVS API](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)에 따라 각 변경을 커밋한다. 등록·교체에 실패하면 해당 키만 삭제해 커밋하고, 삭제까지 실패하면 이번 부팅에서 해당 설정을 차단한다. 이 차단은 기존 토큰 모듈을 직접 호출하는 경로에는 적용되지 않는다. 저장 오류가 나면 통신을 중단하고 문제를 해결한 뒤 설정과 자격을 다시 등록한다.
 - [실제 쓰기](https://github.com/espressif/esp-idf/blob/v5.5.7/components/nvs_flash/src/nvs_handle_simple.cpp#L39-L45)는 [커밋](https://github.com/espressif/esp-idf/blob/v5.5.7/components/nvs_flash/src/nvs_handle_simple.cpp#L101-L106) 전에 일어날 수 있다. 전원이 끊기면 이전 값이나 새 값이 남거나 키가 없을 수 있다. 네 항목은 하나의 트랜잭션이 아니다. 재부팅하면 메모리의 차단 상태는 사라지고 형식이 유효한 이전 값을 구분할 수 없다. 중단된 설치는 통신을 재개하기 전에 네 항목을 다시 등록한다.
 - 격리 시험의 NVS는 평문이다. 기기에 접근하면 삭제 후 남은 값도 읽을 수 있다. 반출 전 서버 토큰을 폐기하고 Wi-Fi 암호를 교체한 뒤 네 항목을 지운다. 잔존 데이터가 있는 보드는 통제된 환경에 보관한다. 운영 전 NVS Encryption, Flash Encryption과 Secure Boot를 별도 검증한다. 개발 보드의 비가역 설정은 변경하지 않는다.
 
@@ -497,24 +459,23 @@ xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out/config"
 
 [실행 순서](main/station_loop.c)는 [호출 규약](main/station_loop.h)에 따라 입력 한 바이트 또는 유휴 신호 한 번을 처리한다. 프린터 한 대에 태스크 하나를 두고 부팅할 때만 `StationLoop`를 0으로 초기화한다. 처리 도중 재진입하면 아무 작업도 하지 않는다. 여러 태스크에서 동시에 호출하지 않는다.
 
-1. 첫 호출에 장치 보류부터 확인한다. 보류 중이거나 읽지 못하면 직원 확인이 필요하다고 알리고 재부팅할 때까지 작업을 받지 않는다. 다시 연결해도 이전 작업을 조립하거나 전송하지 않는다.
+1. 부팅 직후 USB 호스트를 열고 프린터가 응답할 때까지 대기한다. 상태 응답에 오류와 잔여 작업이 없어야 설정을 읽어 네트워크를 시작한다. 대기 중에도 설정 명령은 받는다.
 2. 시리얼 입력은 순서대로 0~255로 전달한다. LF를 포함해 최대 265바이트인 온전한 한 줄만 [명령 해석기](#스테이션-접속-설정과-토큰-관리)에 넘긴다. 길면 LF까지 버리고 `too long`을 한 번 돌려준다. 입력 도중에는 작업을 받지 않는다.
 3. 설정 명령에 `storage failed`가 돌아오면 이전 토큰이 유효하게 읽혀도 이번 부팅에서는 서버와 통신하지 않는다. 네트워크 시작 뒤 설정을 바꾸거나 지워 `ok`가 돌아와도 중단한다. 네트워크를 부팅당 한 번만 시작하므로 이전 연결과 새 설정을 섞지 않기 위해서다. 중단 뒤에도 설정 입력은 받는다. 저장 오류를 해결하고 네 항목을 다시 등록한 뒤 재부팅한다.
 4. 입력이 없으면 `-1`을 전달한다. 저장한 Wi-Fi 이름, 8바이트 이상인 암호, 서버 DNS 이름과 포트, 독립 토큰을 모두 읽고 검증해야 네트워크를 시작한다. 시작 실패 시 이번 부팅에서는 다시 시도하지 않는다. 작업마다 설정과 토큰을 다시 읽고 IP와 시각이 모두 준비됐을 때만 [한 작업](#스테이션의-단일-작업-처리)을 처리한다.
-5. 결과, 확인한 작업 ID, 서버의 시도 기록 확인 여부(`recorded`), 전송 함수 진입 여부(`entered`)와 보류 처리 실패 여부를 한 줄로 남긴다. 작업이 없거나 정상 출력 후보인 경우에만 처리와 기록을 마친 뒤 5초(`STATION_POLL_US`)가 지나면 다음 작업을 조회한다. 인수 결과 불명이나 `hold_failed`를 포함한 나머지 경우에는 이번 부팅에서 조회를 중단한다. 인수·전송·보고를 재시도하지 않는다.
+5. 결과, 확인한 작업 ID, 서버의 시도 기록 확인 여부(`recorded`), 전송 함수 진입 여부(`entered`)를 한 줄로 남긴다. 작업 없음, 정상 출력 후보, 인수 결과 불명, 검증 실패 시 기록을 마친 뒤 5초(`STATION_POLL_US`)가 지나면 다음 작업을 조회한다. 미전송·결과 불명은 [재시작 절차](#결과-불명-뒤의-재개-조건)를 따른다. 같은 작업의 전송과 보고를 반복하지 않는다.
 
-### 앱에서 연결할 항목
+### 앱에서 연결한 항목
 
 - 장치에서 입력을 표시하거나 기록하지 않는다. 처리 중 들어오는 바이트를 유실 없이 보관하고 유휴 시에는 태스크를 쉬게 한다. 로그에는 모듈이 돌려준 한 줄과 LF만 쓴다. 주소, 암호, 토큰, 라벨 원문은 남기지 않는다.
 - NVS를 지우지 않고 초기화한다. `station_provision`, `station_provision_read`, `station_token_read`를 직렬로 호출한다. 토큰은 `ESP_OK`일 때만 유효하며 임시 사본은 즉시 지운다.
 - `station_net_start`에 별도의 시각 서버 이름을 부팅 내내 제공한다. [네트워크 설정](#통합할-때-필요한-빌드-설정)에 적힌 `CONFIG_WPA_DEBUG_PRINT`는 [ESP-IDF v5.5.7에서 바뀐 이름](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_wifi/sdkconfig.rename#L37)인 [`CONFIG_ESP_WIFI_DEBUG_PRINT`](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/api-reference/kconfig-reference.html#config-esp-wifi-debug-print)를 사용해 끈다.
 - `station_cycle`에 신뢰한 무늬 목록, 전용 버퍼와 [장치 함수](main/station_cycle.h)를 제공한다. `station_claim`과 `station_report`는 각각 5초를 배정한다. 요청 직전에도 `station_net_ready`를 확인하고 준비가 풀렸으면 요청 없이 `TRIAL_UNKNOWN`을 반환한다. 저장한 주소와 토큰을 사용하고 격리 서버가 발급한 인증서를 빌드 시 외부 파일로 받아 `ca_pem`으로 서버를 검증한다. 파일이 없으면 빌드를 거부하고 인증서는 저장소와 로그에 남기지 않는다.
-- 부팅 때와 매번 인수 직전에 `station_hold_check`를 호출한다. ID를 식별하지 못하면 `station_hold_unidentified`로 보류한다. 전송 전에 `station_hold_set`과 시도 기록을 커밋한다. 새로 설정한 작업별 보류는 `station_hold_finish`로 한 번 마친다. [출력 후 상태 판정](#e3o-출력-후-상태-판정)의 후보만 같은 작업의 이번 장치 보류를 해제한다. 다른 종료에는 `OBS_UNKNOWN`을 전달한다. 서버의 프린터 보류는 계속 유지한다.
 - 단조 시계로 전송 진입부터 10초를 잰다. USB 인쇄 전송 전체는 그 안에서 3초로 제한하고 완료 통지가 사라져도 반환한다. 각 IN 전송의 번호와 바이트를 보관하고 `~HS` 조회와 응답의 관계를 같은 기한 안에 확인한다. 상태 조회만 추가로 허용한다. 로컬 처리와 진행 중인 SDK 호출 때문에 인수부터 보고까지 걸리는 시간은 20초를 넘을 수 있다.
 
 ### 실행 조건 호스트 시험과 교차 컴파일
 
-ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [시험](test/loop/host.c)은 시계, 설정, 네트워크, 단일 작업 처리와 로그를 대역으로 바꿔 호출 순서와 횟수를 확인한다. 새 앱의 빌드 대상과 파티션 검사, 직원 확인과 재발급, 자동 완료, [실물 대조](T17.md#스테이션의-작업-실행-조건)는 아직 연결하지 않았다.
+ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [시험](test/loop/host.c)은 시계, 설정, 네트워크, 단일 작업 처리와 로그를 대역으로 바꿔 호출 순서와 횟수를 확인한다. [실물 대조](T17.md#스테이션의-작업-실행-조건)는 미실행이다.
 
 ```sh
 set -e
@@ -528,14 +489,14 @@ xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station
 
 ## 인쇄 전송 기한과 상태 응답의 출처
 
-[장치 어댑터](main/station_adapter.c)는 [한 작업](#스테이션의-단일-작업-처리)을 실행할 때 [장치 함수](main/station_adapter.h)를 사용한다. 프린터 한 대에 태스크 하나와 `StationDevice` 하나를 두고 부팅 때만 보류 상태와 전송 번호를 0으로 초기화한다. 부팅 때 검사한 보류 상태를 매번 인수 직전에 다시 확인한다.
+[장치 어댑터](main/station_adapter.c)는 [한 작업](#스테이션의-단일-작업-처리)을 실행할 때 [장치 함수](main/station_adapter.h)를 사용한다. 프린터 한 대에 태스크 하나와 `StationDevice` 하나를 두고 부팅 때만 전송 번호를 0으로 초기화한다.
 
 - `station_adapter_token`에 65바이트를 제공한다. 읽기 성공과 실패 모두 반환 전에 전부 지운다. 인수와 보고 직전에 각각 `station_net_ready`가 거짓이면 요청 없이 `TRIAL_UNKNOWN`을 돌려준다. 보고를 보내지 못해도 출력 판정은 유지한다.
-- 작업 ID를 검증하지 못하면 ID 없이 보류한다. 검증한 작업은 장치 보류와 시도 기록이 차례로 커밋돼야 첫 바이트를 보낸다. 새 작업별 보류는 후보 판정 때 한 번 마친다. 이때 해제에 실패해도 반복하지 않는다. 후보가 되지 못한 작업은 `OBS_UNKNOWN`으로 한 번 마치고 보류를 유지한다.
+- 작업 ID를 검증하고 시도 기록을 커밋한 뒤에만 첫 바이트를 보낸다.
 - 전송 진입 시각부터 3초를 256바이트 이하의 모든 조각이 공유한다. 첫 제출 전 명시적인 거절만 미전송이다. 일부 제출 뒤 거절, 짧은 전송, 분리, 기한에 도달한 완료나 통지 유실은 결과 불명이다. 추가 전송과 수신을 중단하고 준비 상태를 확인한 뒤 시도 보고만 한 번 허용한다.
 - `submit`은 받은 바이트를 장치 전용 버퍼에 복사한다. `poll`은 절대 기한 안에 제어를 돌려주며 전체 길이의 성공 통지에만 `OUT_DONE`을 반환한다. [ESP-IDF v5.5.7의 USB Host](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html)에서는 [진행 중인 전송을 해제할 수 없다](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_host.h#L630-L660). [중단 요청](#e2n-usb-전송-중단) 뒤에도 완료 콜백이 돌아올 때까지 전송 객체와 버퍼, 콜백 상태를 보존한다. 기한이 지나도 덮어쓰기, 재제출, 해제를 금지한다. 늦은 통지는 자원 회수에만 쓴다.
 - `receive`는 IN 전송 한 건을 돌려주며 다음 수신까지 바이트를 보존한다. 그 사이 상태 조회가 나가도 덮어쓰지 않는다. 바이트 포인터가 없는 빈 입력은 시각 확인용이다. 실제 IN마다 번호를 올리며 번호를 다 쓰면 관찰을 중단한다.
-- 초기 상태 조회를 보내지 않는다. 일치하는 `^HV` 또는 잔여 작업이 있는 상태 응답을 받은 뒤에만 기존 10초 기한 안에서 `~HS`를 보낸다. 조회 직전 마지막 IN 번호를 표지로 쓰고 조회 완료 시각을 따로 기록한다. 이전 응답이 남지 않은 단독 통신에서 해당 조회를 마친 뒤 시작한 IN임을 확인한 경우에만 장치가 `source`에 그 표지를 넣는다. 먼저 시작한 수신, 출처가 모호한 버퍼, 늦게 도착한 이전 응답과 구분할 수 없는 데이터에는 0을 넣는다. 도착 순서만으로 표지를 정하지 않는다.
+- 부팅 때의 준비 확인은 인쇄 결과를 판단하는 데 쓰지 않는다. 일치하는 `^HV` 또는 잔여 작업이 있는 상태 응답을 받은 뒤에만 기존 10초 기한 안에서 `~HS`를 보낸다. 조회 직전 마지막 IN 번호를 표지로 쓰고 조회 완료 시각을 따로 기록한다. 이전 응답이 남지 않은 단독 통신에서 해당 조회를 마친 뒤 시작한 IN임을 확인한 경우에만 장치가 `source`에 그 표지를 넣는다. 먼저 시작한 수신, 출처가 모호한 버퍼, 늦게 도착한 이전 응답과 구분할 수 없는 데이터에는 0을 넣는다. 도착 순서만으로 표지를 정하지 않는다.
 - 응답은 현재 IN에서 끝난다. 따라서 조회 시각이 일치하고 첫 번호가 조회 직전 번호와 출처가 달랐던 마지막 번호보다 모두 커야 전체 구간을 인정한다. 중간 조각 하나라도 다른 조회에 속하면 후보가 될 수 없다.
 
 ### 어댑터 호스트 시험과 교차 컴파일
@@ -562,15 +523,9 @@ xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out" \
     -c main/station_adapter.c -o "$out/station_adapter.o"
 ```
 
-### 시험 앱에 남은 연결
-
-1. 직렬 입력을 유실과 반향 없이 전달하고 허용된 결과 한 줄과 LF만 기록한다. NVS를 지우지 않고 초기화하고 설정 변경·조회와 토큰 검사를 직렬로 실행한다. 저장 오류가 나면 이번 부팅에는 더 요청하지 않는다.
-2. 부팅 때 같은 `device.hold`를 확인한다. 네트워크 시작 시 부팅 내내 유지할 시각 서버 이름을 제공한다. 외부 인증서 파일이 없으면 빌드를 거부하고, 인증서와 저장한 서버 정보, 신뢰한 무늬 목록과 전용 작업 버퍼를 연결한다.
-3. 단조 시계, 실제 USB 제출·완료·수신과 출처 확인을 연결한다. 새 빌드 대상과 파티션 여유, 기존 앱 바이너리의 동일성을 확인한다. 직원 확인과 재발급, 자동 완료는 연결하지 않았다. [실물 대조](T17.md#인쇄-전송-기한과-상태-응답의-출처)는 미실행이다.
-
 ## USB 전송 중단과 수신 출처
 
-[USB 장치 함수](main/station_usb.c)는 프린터 한 대를 태스크 하나가 독점할 때 사용한다. 앱은 부팅 직후 프린터에 남은 작업과 응답이 없음을 먼저 확인하고, 인터페이스를 확보한 뒤 [station_port](main/station_usb.h)에 클라이언트와 서로 다른 전송 객체 두 개를 한 번만 지정한다. 두 객체에 장치와 엔드포인트를 지정하고 OUT은 256바이트 이상, IN은 최대 패킷 한 개 크기로 할당한다. IN의 `num_bytes`도 그 크기로 지정한다. 연결 해제 콜백은 같은 태스크에서 `gone`을 설정한다. 두 객체와 버퍼는 부팅 중 내내 유지한다. [어댑터](main/station_adapter.h)에 `&station_usb`를 넘기고 수신 번호는 어댑터만 올린다.
+[USB 장치 함수](main/station_usb.c)는 프린터 한 대를 태스크 하나가 독점할 때 사용한다. 앱은 인터페이스를 확보한 뒤 [station_port](main/station_usb.h)에 클라이언트와 서로 다른 전송 객체 두 개를 한 번만 지정한다. 두 객체에 장치와 엔드포인트를 지정하고 OUT은 256바이트 이상, IN은 최대 패킷 한 개 크기로 할당한다. IN의 `num_bytes`도 그 크기로 지정한다. 연결 해제 콜백은 같은 태스크에서 `gone`을 설정한다. 두 객체와 버퍼는 부팅 중 내내 유지한다. [어댑터](main/station_adapter.h)에 `&station_usb`를 넘기고 수신 번호는 어댑터만 올린다.
 
 - `now`는 [단조 시계](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/esp_timer.html)의 마이크로초 값을 돌려준다. 네 함수 모두 먼저 진행 중인 OUT의 절대 기한을 검사한다. 어댑터가 `now`만 호출하고 빠져나가도 인쇄 전송 시작 3초에 도달한 사실을 알리기 전에 중단을 요청한다.
 - `submit`은 1~256바이트를 전용 버퍼에 복사해 한 번만 제출한다. 기한이 지났거나 용량이 부족하거나 이미 전송 중인 경우 등 이번 제출이 받아들여지지 않았을 때만 거짓을 반환한다.
@@ -578,7 +533,7 @@ xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -I"$out" \
 - 중단할 때는 [ESP-IDF v5.5.7의 순서](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_host.h#L528-L562)에 따라 OUT을 한 번 정지하고 성공하면 한 번 비운다. 중단 요청이 실패해도 이번 부팅에는 더 제출하지 않는다. [완료 통지 전에는](https://github.com/espressif/esp-idf/blob/v5.5.7/components/usb/include/usb/usb_host.h#L630-L660) 버퍼와 콜백 상태를 그대로 둔다. SDK의 중단 함수 자체가 지연되거나 이미 전달된 바이트가 프린터 안에 남을 수 있다. 중단 요청만으로 미전송을 확정하지 않는다.
 - `receive`는 IN 한 건씩 순서대로 전달한다. 다음 수신 호출까지 OUT이 있어도 받은 바이트를 보존한다. 대기 중이면 참과 빈 포인터·길이 0을, 연결 해제·오류·기한 만료에는 거짓을 반환한다. 한 IN을 끝까지 해석해 응답 뒤에 남은 바이트도 확인한다. 조회 OUT 완료보다 늦게 IN을 제출했고 앞선 응답과 버퍼에 남은 바이트가 없어야 해당 조회 번호를 준다. 시간이 같거나 출처가 불확실하면 0을 준다. 프린터 내부에 남은 응답은 호스트 기록만으로 배제할 수 없다.
 
-[HTTPS 요청](main/station_client.c)은 성공과 오류 모두 반환 직전에 토큰 65바이트와 요청 512바이트 전체에 `volatile`로 0을 쓴다. 앱 태스크, 직렬 입력, 서버 인증서와 새 빌드 대상, 직원 확인과 재발급, 자동 완료는 아직 연결하지 않았다. [실물 검증](T17.md#usb-전송-중단과-수신-출처)은 미실행이다.
+[HTTPS 요청](main/station_client.c)은 성공과 오류 모두 반환 직전에 토큰 65바이트와 요청 512바이트 전체에 `volatile`로 0을 쓴다. [실물 검증](T17.md#usb-전송-중단과-수신-출처)은 미실행이다.
 
 ### USB와 요청 버퍼 호스트 시험
 
@@ -626,7 +581,7 @@ PY
 
 ### 결과 불명 뒤의 재개 조건
 
-이전 응답을 기다리거나 버퍼에 바이트가 남은 기록은 이번 부팅 내내 유지한다. 결과 불명 뒤에 같은 프린터를 다시 쓰려면 직원이 이전 출력물 처리와 대기 작업이 없음을 확인하고, 수신 출처를 새로 판단할 수 있도록 보드를 재부팅한다. 재부팅만으로 영속 보류가 풀리지는 않는다. 보류 해제 절차는 아직 연결하지 않았다.
+미전송이나 결과 불명으로 끝나면 필요한 시도 보고와 로그를 마친 뒤 [UART 송신](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html)을 최대 1초 기다리고 [보드를 재시작](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/misc_system_api.html#software-reset)한다. USB 분리도 같은 방식으로 처리한다. 이번 부팅에 정지한 엔드포인트와 응답 출처 기록을 초기화하고 다음 작업 전에 프린터 상태를 다시 확인하기 위해서다.
 
 [USB 시험](test/station_usb.c)은 파서가 빈 상태에서 앞선 조회에 답이 없는 경우, 조회 전에 제출한 수신이 조회 완료 뒤에 도착하는 경우와 두 시각이 같은 경우를 나눠 출처가 0인지 확인한다. 전송 중에 연결을 끊거나 전체 길이의 실패 통지를 보내도 OUT 엔드포인트를 정지하고 비우는지 검사한다.
 
@@ -660,7 +615,7 @@ node --input-type=module -e '
 
 ## 시리얼 입력과 부팅 확인
 
-격리 시험 앱에서 사용할 두 모듈을 호스트에서 검사했다. 기존 앱의 빌드 목록은 그대로다. UART와 GPIO, USB 인터페이스 확보, 인증서와 서버 요청을 묶는 앱은 아직 빌드하지 않았다. [장비 시험](T17.md#시리얼-입력과-부팅-확인)은 미실행이다.
+프린터 대기 중에도 접속 설정을 등록할 수 있다. [장비 시험](T17.md#시리얼-입력과-부팅-확인)은 미실행이다.
 
 ### 시리얼 입력을 넘기는 순서
 
@@ -671,17 +626,13 @@ node --input-type=module -e '
 
 ### 부팅마다 프린터 확인
 
-[확인 상태](main/station_boot.h)는 부팅마다 0으로 시작한다. 태스크 하나가 10~20ms 간격으로 버튼의 눌림 여부와 단조 시각(마이크로초)을 `station_boot_sample`에 넘긴다. 10ms보다 자주 읽으면 접점이 떨릴 때 짧은 놓임이 섞여 정상적인 누름도 거절될 수 있다. 이 보드에서는 시리얼 포트의 DTR이 BOOT과 같은 GPIO0을, RTS가 EN을 제어한다. 기존 연결을 유지하고 포트가 비어 있을 때만 `idf.py monitor --no-reset`으로 연다. 포트 개폐에 따른 [실물 시험](T17.md#시리얼-입력과-부팅-확인)은 미실행이다.
+[시험 앱](main/station_trial.h)은 버튼 입력 없이 USB 호스트를 열고 `waiting for printer`를 한 번 기록한다. ZD421이 연결되면 [상태 조회](main/station_usb.c)로 `~HS`를 보내고 5초 간격으로 확인한다. [Zebra 문서](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hs.html)에 따르면 용지 소진이나 헤드 열림 등으로 응답이 없을 수 있다. 무응답, 오류, 잔여 작업이 계속되는 동안 재부팅하거나 서버에 작업을 요청하거나 라벨을 보내지 않는다.
 
-> 200ms 이상 놓인 뒤 100ms~2초의 DTR 신호와 50ms 놓임이 이어지면 확인되며 소프트웨어로 구분할 수 없습니다.
-
-장비 담당자는 남은 작업과 응답이 없고 용지 상태가 적절한지 확인한다. BOOT이 200ms 이상 놓여 있으면 누르고 100ms 이상 2초 이하 유지한 뒤 놓는다. 놓인 상태가 50ms 이상 이어진 첫 표본에서 한 번만 참을 반환한다. 50ms가 되기 전에 다시 눌리면 앞선 누름 전체를 버린다. 리셋부터 누른 상태, 짧은 잡음, 2초를 넘긴 누름은 버리고 새로 200ms 이상 놓이기를 기다린다. 표본 간격이 50ms를 넘거나 시각이 뒤로 가면 이전 구간을 버리고 현재 표본부터 다시 잰다. 누르는 중에 관찰이 끊긴 경우에도 새로 200ms 이상 놓인 뒤에만 다음 누름을 인정한다.
-
-확인 전에도 시리얼 설정과 최초 영속 보류 검사는 진행한다. 앱은 `station_boot_confirmed`가 참이 될 때까지 USB 전송과 서버 요청을 막고 [실행 함수](main/station_loop.c)의 `settings`에서 거짓을 반환한다. `start`에서 거짓을 반환하면 이번 부팅 동안 조회가 중단되므로 확인 대기에 쓰지 않는다. 확인 뒤에도 영속 보류가 있으면 작업을 받지 않는다. 버튼은 보류를 해제하지 않는다. 인터페이스를 확보하고 [장치](main/station_usb.h)를 한 번 연결한 뒤에만 조회를 허용한다. 이 절차는 격리 시험에만 적용한다. 현장의 무인 재시작 방식은 미정이다.
+오류나 잔여 작업이 있다는 응답을 받아도 다음 조회까지 계속 수신한다. 이전 라벨의 `^HV`가 늦게 도착할 수 있기 때문이다. 앞선 수신이 끝나기 전에 다시 조회했거나 응답 뒤에 바이트가 남았다면 정상 응답을 받은 시점에 보드를 한 번 재시작해 출처 기록을 초기화한다. 새 조회에서 오류와 잔여 작업이 없으면 `printer ready`를 한 번 기록한다. 그래야 복구 직후 첫 작업의 `^HV`와 후속 `~HS`도 새로 대조할 수 있다.
 
 ### 입력 모듈 호스트 시험
 
-ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [시험](test/station_input.c)은 실행 함수 대역으로 한 작업 중 들어오는 입력과 로그를 관찰하고, 별도 스레드에서 거절된 바이트를 재시도하며 버퍼 용량의 세 배인 98,304바이트를 보낸다. BOOT은 눌림 여부와 시각을 전달한다. 세 번째 빌드에는 ThreadSanitizer를 지원하는 호스트 컴파일러가 필요하다.
+ESP-IDF v5.5.7 환경에서 이 디렉터리를 기준으로 실행한다. [시험](test/station_input.c)은 실행 함수 대역으로 한 작업 중 들어오는 입력과 로그를 관찰하고, 별도 스레드에서 거절된 바이트를 재시도하며 버퍼 용량의 세 배인 98,304바이트를 보낸다. 세 번째 빌드에는 ThreadSanitizer를 지원하는 호스트 컴파일러가 필요하다.
 
 ```sh
 set -eu
@@ -690,18 +641,16 @@ for opt in plain sanitized thread; do
     set -- -std=c11 -Wall -Wextra -Werror -pthread -Imain
     if [ "$opt" = sanitized ]; then set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all; fi
     if [ "$opt" = thread ]; then set -- "$@" -fsanitize=thread -fno-sanitize-recover=all; fi
-    cc "$@" test/station_input.c main/station_serial.c main/station_boot.c -o "$out/$opt"
+    cc "$@" test/station_input.c main/station_serial.c -o "$out/$opt"
     "$out/$opt" >"$out/output"
     test ! -s "$out/output"
 done
-for unit in station_serial station_boot; do
-    xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c "main/$unit.c" -o "$out/$unit.o"
-done
+xtensa-esp32s3-elf-gcc -std=c11 -Os -Wall -Wextra -Werror -Imain -c main/station_serial.c -o "$out/station_serial.o"
 ```
 
 ## 스테이션 격리 시험 앱
 
-앞 절에서 통합 과제로 남긴 시리얼 입력, 버튼 확인, 영속 보류, Wi-Fi, HTTPS와 USB를 [새 앱](main/station_trial.c)에 연결했다. 기존 시험과 함께 선택할 수 없다. 직원의 보류 해제, 재발급과 자동 완료는 연결하지 않았다. [실물 검증](T17.md#스테이션-격리-시험-앱)은 미실행이다.
+[스테이션 앱](main/station_trial.c)은 시리얼 설정, Wi-Fi, HTTPS와 USB를 연결한다. 기존 시험과 함께 선택할 수 없다. [실물 검증](T17.md#스테이션-격리-시험-앱)은 미실행이다.
 
 ### 빌드와 입력 검사
 
@@ -718,30 +667,37 @@ sh test/station_build.sh "$cert" "$list"
 ```
 
 - CMake는 구성할 때마다 빌드 디렉터리에 새 하위 디렉터리를 만든다. OpenSSL이 읽은 인증서만 [문자열로 포함](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/build-system.html#embedding-binary-data)한다. 무늬 생성기는 새 경로에만 헤더를 쓴다. 필수 입력이 없거나 해석에 실패하면 해당 `-D` 인자를 안내하고 중단한다. [빌드 검사](test/station_build.sh)는 누락 3건, 잘못된 목록과 서버 이름, 입력 파일 보존을 확인한다.
-- 합성 회원 두 명과 재발급용 한 건에 쓸 무늬 3개, 하루짜리 RSA 2048비트 시험 인증서로 757,168바이트였다. 1,048,576바이트 파티션에 291,408바이트가 남았다. 무늬 4개는 757,216바이트로 48바이트 늘었다. 실제 인증서와 목록으로 다시 검사한다. 배치 검사는 빌드 설정의 `STATION_CA` 경로에서 인증서를 다시 읽어 OpenSSL로 변환한 PEM 전체와 끝의 NUL이 앱에 연속해 있는지 확인한다. 검사할 때까지 원본 파일을 그대로 둔다.
+- 기준 `408501f`와 같은 합성 무늬 3개, 하루짜리 RSA 2048비트 시험 인증서를 사용했다. 앱은 757,168바이트에서 753,296바이트로 줄었고, 1,048,576바이트 [파티션](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/partition-tables.html)에 남은 공간은 291,408바이트에서 295,280바이트로 늘었다. 실제 인증서와 목록으로 다시 검사한다. 배치 검사는 빌드 설정의 `STATION_CA` 경로에서 인증서를 다시 읽어 OpenSSL로 변환한 PEM 전체와 끝의 NUL이 앱에 연속해 있는지 확인한다. 검사할 때까지 원본 파일을 그대로 둔다.
 - [시험 앱 설정](sdkconfig.station)에서 [Wi-Fi 디버그 출력](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/kconfig-reference.html#config-esp-wifi-debug-print)은 `CONFIG_ESP_WIFI_DEBUG_PRINT=n`으로 끈다. 접속 값과 요청 내용이 진단 메시지에 남지 않도록 [로그 수준](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/log.html)은 `CONFIG_LOG_DEFAULT_LEVEL_NONE=y`로 정했다. Wi-Fi와 TLS 모두 기본·최대 수준은 0이다. 네트워크 모듈은 설정 전달 전에도 Wi-Fi 태그가 꺼졌는지 확인한다. 앱은 실행 함수의 응답 한 줄에 LF만 붙인다.
 
 ### 설정과 시작 순서
 
-1. 앱은 [NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)를 지우지 않고 초기화한다. 초기화 실패 시 시작하지 않는다. 실행 태스크는 버튼 확인 전부터 시리얼 입력을 받고, 첫 실행과 인수 직전에 같은 장치의 영속 보류를 확인한다.
+1. 앱은 [NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)를 지우지 않고 초기화한다. 초기화 실패 시 시작하지 않는다. 시리얼 수신과 [프린터 준비 확인](#부팅마다-프린터-확인)을 시작한다.
 2. 장비 담당자는 기존 연결을 유지한다. 새로 열어야 하면 `port`에 확인한 UART0 포트, `dir`에 이 앱의 빌드 디렉터리를 지정한다. 빈 포트만 `python "$IDF_PATH/tools/idf_monitor.py" --no-reset --eol LF -b 9600 -p "$port" "$dir/chalkcut_station.elf"`로 연다. [자동 리셋을 끄고](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/tools/idf-monitor.html#target-reset-on-connection) 줄 끝을 LF로 지정한다. 설치된 `esp-idf-monitor` 1.11.0은 ESP32-S3에서 기본으로 CR을 보내며 `idf.py monitor`에는 줄 끝을 바꾸는 옵션이 없다. 입력 표시와 저장을 끄고 [설정 명령](#스테이션-접속-설정과-토큰-관리)을 `ssid`, `pass`, `host`(인증서와 맞는 이름과 포트), `token`(스테이션별 임의 32바이트를 소문자 16진수 64자로 변환) 순서로 직접 입력한다. 한 줄씩 LF로 끝내고 `ok`를 기다린다. `status`가 `set,set,set,set`인지 확인한다. 서버에는 토큰 해시만 등록한다. 저장 실패 시 이전 값이 읽혀도 이번 부팅에는 조회하지 않는다. 자격 폐기와 재설정을 확인한 뒤 재부팅한다.
-3. 담당자가 프린터에 남은 작업과 응답, 용지 상태를 확인한 뒤 [BOOT을 한 번 누른다](#부팅마다-프린터-확인). [GPIO0](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/gpio.html)을 [단조 시계](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/esp_timer.html) 기준 15ms 간격으로 읽도록 했다. 200ms 이상 놓고 100ms~2초 누른 뒤 50ms 이상 놓는다. 보류 중에는 버튼을 눌러도 재개하지 않는다.
-4. 확인 후 [USB Host](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html)를 시작한다. 실행 태스크 하나가 ZD421에 별도의 OUT 256바이트와 IN 한 패킷을 한 번만 연결하고 분리 통지를 처리한다. 확인과 연결 전에는 `settings`가 거짓을 반환한다. 설정이 갖춰지면 Wi-Fi를 한 번 시작하고 이번 부팅의 시각 동기화와 주소 확보를 기다린다. 전용 버퍼, 저장한 서버 주소, 인증서와 무늬 목록을 작업마다 같은 어댑터에 전달한다. 인수·인쇄·보고를 재시도하지 않는다.
+3. [USB Host](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/usb_host.html) 클라이언트 태스크 하나가 ZD421에 OUT 256바이트와 IN 한 패킷을 연결하고 분리 통지를 처리한다. 프린터 준비를 확인하기 전에는 `settings`가 거짓을 반환한다. 설정이 갖춰지면 Wi-Fi를 한 번 시작하고 이번 부팅의 시각 동기화와 주소 확보를 기다린다. 전용 버퍼, 저장한 서버 주소, 인증서와 무늬 목록을 작업마다 같은 어댑터에 전달한다. 인수·인쇄·보고를 재시도하지 않는다.
 
 [UART0](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/peripherals/uart.html#use-interrupts)은 9,600 baud, 8N1로 초당 최대 960바이트다. 드라이버 수신 공간은 4,096바이트(단순 환산 약 4.27초)다. 별도 수신 태스크가 작업 중에도 32,768바이트 버퍼(비어 있을 때 약 34.1초)에 옮긴다. 20초 연속 입력은 19,200바이트다. SDK 지연과 드라이버 관리 공간이 있어 두 용량의 합만큼 수신을 보장하지 않는다. 거절된 바이트부터 다시 밀어 넣고, 드라이버 유실이나 이벤트 큐 포화가 의심되면 재부팅까지 입력 처리와 조회를 멈춘다.
 
 ### 시험 앱 호스트 검사
 
-아래 명령을 일반 설정과 ASan·UBSan 설정에서 실행한다. [호스트 대역](test/station_trial.c)은 버튼 확인 전과 확인 후 프린터 연결 전의 시작과 작업 호출 차단, 거절된 바이트 순서, 유실, 저장 실패와 영속 보류를 검사한다. GPIO, UART 드라이버, USB 할당, Wi-Fi와 TLS의 실제 동작은 빌드로 확인할 수 없다.
+[시험](test/station_trial.c)은 가상 USB와 서버, 시계, NVS를 사용한다. 무응답·오류·잔여 작업, 복구 뒤 다음 작업, 재부팅 뒤 중복 ID, 시리얼 입력 거절·유실과 저장 실패를 검사한다. UART 드라이버, USB 할당, Wi-Fi와 TLS의 실제 동작은 확인하지 않았다.
 
 ```sh
 set -e
 out=$(mktemp -d)
+node label.mjs 72 "$out/label.h" chalkcut_e2v
+node label.mjs 76 "$out/second.h" chalkcut_e2v
+node label-template.mjs "$out/second.h" "$out/station_label_template.h"
 for mode in plain sanitized; do
-  set --
-  if [ "$mode" = sanitized ]; then set -- -fsanitize=address,undefined -fno-sanitize-recover=all; fi
-  cc -std=c11 -Wall -Wextra -Werror "$@" -Imain test/station_trial.c \
-    main/station_loop.c main/station_boot.c main/station_serial.c -o "$out/trial"
-  for t in boot retry loss storage held; do "$out/trial" "$t"; done
+  set -- -std=c11 -Wall -Wextra -Werror -Imain -Itest/adapter -Itest/attempt -I"$out"
+  if [ "$mode" = sanitized ]; then set -- "$@" -fsanitize=address,undefined -fno-sanitize-recover=all; fi
+  cc "$@" -Dmain=attempt_tests -c test/attempt/host.c -o "$out/nvs.o"
+  cc "$@" test/station_trial.c main/station_loop.c main/station_serial.c main/station_adapter.c \
+    main/station_attempt.c main/station_cycle.c main/station_dispatch.c main/station_reply.c \
+    main/station_label.c main/station_raster.c main/station_observation.c main/station_job.c \
+    "$out/nvs.o" -o "$out/trial"
+  for t in boot clean duplicate silence error pending late refused unknown disconnect retry loss storage; do
+    "$out/trial" "$t"
+  done
 done
 ```

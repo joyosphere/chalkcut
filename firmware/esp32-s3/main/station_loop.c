@@ -4,11 +4,11 @@
 
 static void record(const StationLoopIO *io, CycleResult r, bool entered) {
     static const char *const names[] = {
-        "held: staff confirmation needed", "empty", "claim unknown", "invalid", "not sent", "unknown", "candidate"
+        "empty", "claim unknown", "invalid", "not sent", "unknown", "candidate"
     };
     char msg[128];
-    snprintf(msg, sizeof msg, "%s id=%s recorded=%d entered=%d%s",
-             names[r.outcome], r.id, r.recorded, entered, r.hold_failed ? " hold failed" : "");
+    snprintf(msg, sizeof msg, "%s id=%s recorded=%d entered=%d",
+             names[r.outcome], r.id, r.recorded, entered);
     io->log(msg);
 }
 
@@ -41,21 +41,13 @@ static void poll(StationLoop *loop, const StationLoopIO *io, StationSettings *s)
     bool entered = false;
     CycleResult r = io->cycle(s->host, s->port, &entered);
     record(io, r, entered);
-    if (r.hold_failed || (r.outcome != CYCLE_NO_JOB && r.outcome != CYCLE_CANDIDATE))
-        loop->stopped = true;
+    if (r.outcome == CYCLE_NOT_SENT || r.outcome == CYCLE_UNKNOWN) io->restart();
     else loop->next = io->now() + STATION_POLL_US;
 }
 
 void station_loop_step(StationLoop *loop, const StationLoopIO *io, int byte) {
     if (loop->busy) return;
     loop->busy = true;
-    if (!loop->checked) {
-        loop->checked = true;
-        if (io->held()) {
-            loop->stopped = true;
-            io->log("held: staff confirmation needed");
-        }
-    }
     if (byte >= 0) input(loop, io, byte);
     else if (!loop->used) {
         StationSettings s;

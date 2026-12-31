@@ -1,10 +1,10 @@
 idf_build_get_property(app PROJECT_NAME)
 if(app STREQUAL "chalkcut_station")
-    idf_component_register(SRCS "station_trial.c" "trial.c" "station_boot.c" "station_serial.c"
+    idf_component_register(SRCS "station_trial.c" "trial.c" "station_serial.c"
         "station_loop.c" "station_usb.c" "station_adapter.c" "station_net.c" "station_cycle.c"
         "station_provision.c" "station_token.c" "station_attempt.c" "station_dispatch.c" "station_client.c"
-        "station_job.c" "station_hold.c" "station_label.c" "station_observation.c" "station_raster.c" "station_reply.c"
-        PRIV_REQUIRES usb nvs_flash esp-tls http_parser esp_driver_gpio esp_driver_uart esp_timer esp_wifi esp_event esp_netif)
+        "station_job.c" "station_label.c" "station_observation.c" "station_raster.c" "station_reply.c"
+        PRIV_REQUIRES usb nvs_flash esp-tls http_parser esp_driver_uart esp_timer esp_wifi esp_event esp_netif)
     string(RANDOM suffix)
     set(dir "${CMAKE_BINARY_DIR}/station-${suffix}")
     file(MAKE_DIRECTORY "${dir}")
