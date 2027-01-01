@@ -2,7 +2,7 @@
 import { observePhotoFade } from '@chalkcut/ui/photo-fade'
 import { frame } from '@chalkcut/ui/photo-fade.css'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
-import { Home } from './home'
+import { Home, type MemberDestination } from './home'
 import * as css from './entry.css'
 
 const gym = { slug: 'theclimb-seongsu', name: 'The Climb Seongsu' }
@@ -100,7 +100,7 @@ function Login({ canceled, next }: { canceled: boolean; next?: 'clips' }) {
 }
 
 export function SessionEntry({ member, openClips }: {
-  member?: { next: 'home' | 'poster'; masked: () => boolean }
+  member?: { next: MemberDestination; masked: () => boolean }
   openClips?: (retry: boolean) => Promise<void>
 }) {
   const [issue, setIssue] = useState<'session' | 'unavailable' | 'bundle'>()

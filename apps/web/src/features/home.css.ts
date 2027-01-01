@@ -18,10 +18,12 @@ const action = {
   color: t.notice.ink, padding: h.padding, cursor: 'pointer', overflowWrap: 'anywhere',
   ':focus-visible': { textDecorationLine: 'underline', textDecorationThickness: 3, textUnderlineOffset: '.2em' },
 } as const
-export const google = style({
+const googleButton = {
   ...action, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: h.gap,
-  margin: h.googleMargin, borderWidth: 0, backgroundColor: t.button, font: h.google,
-})
+  borderWidth: 0, backgroundColor: t.button, font: h.google,
+} as const
+export const google = style({ ...googleButton, margin: h.googleMargin })
+export const stationGoogle = style({ ...googleButton, minHeight: 58 })
 export const clips = style({
   ...action, margin: h.clipsMargin, font: h.clips, textDecorationLine: 'none', textAlign: 'center', backgroundColor: tokens.color.accent,
 })

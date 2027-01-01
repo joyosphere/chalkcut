@@ -5,6 +5,8 @@ export const destinations = {
   home: { next: 'home', done: '/', canceled: '/?error=access_denied', failed: '/?error=login_failed' },
   poster: { next: 'poster', done: '/?entrance=poster', canceled: '/?entrance=poster&error=access_denied',
     failed: '/?entrance=poster&error=login_failed' },
+  onsite: { next: 'onsite', done: '/?entrance=station', canceled: '/?entrance=station&error=access_denied',
+    failed: '/?entrance=station&error=login_failed' },
 } as const;
 
 export function loginDestination(url: string) {
@@ -13,4 +15,5 @@ export function loginDestination(url: string) {
   if (next.length === 1 && next[0] === 'clips') return destinations.clips;
   if (next.length === 1 && next[0] === 'home') return destinations.home;
   if (next.length === 1 && next[0] === 'poster') return destinations.poster;
+  if (next.length === 1 && next[0] === 'onsite') return destinations.onsite;
 }

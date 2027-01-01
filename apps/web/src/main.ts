@@ -13,6 +13,11 @@ const home = location.pathname === '/' && entrance !== 'qr'
 if (location.pathname === '/' && ['?entrance=nfc', '?entrance=print'].includes(location.search)) {
   void openTap(document.body)
 } else if (home || clips || location.pathname === checkinPath) {
+  if (home && entrance === 'station') {
+    const error = new URLSearchParams(location.search).get('error')
+    const retry = error === 'access_denied' || error === 'login_failed' ? '&error=' + error : ''
+    history.replaceState(null, '', '/?entrance=station' + retry)
+  }
   if (home) document.title = 'ChalkCut'
   if (clips) document.title = 'ChalkCut · Your clips'
   let away = false
@@ -37,7 +42,8 @@ if (location.pathname === '/' && ['?entrance=nfc', '?entrance=print'].includes(l
     if (home && pendingLogout()) return render(h(Home, { masked: true }), document.body)
     // Only consume completion once a visible home can actually check its session.
     signingOut = undefined
-    const member = home ? { next: entrance === 'poster' ? 'poster' : 'home', masked: pendingLogout } as const : undefined
+    const next = entrance === 'station' ? 'onsite' : entrance === 'poster' ? 'poster' : 'home'
+    const member = home ? { next, masked: pendingLogout } as const : undefined
     render(h(SessionEntry, { member, openClips: clips ? async (retry: boolean) => {
       const { mountMemberLibrary } = await import('../../clip-library/src/features/library')
       if (current !== visit) return

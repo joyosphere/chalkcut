@@ -63,7 +63,8 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
   const session = '**/api/session'
   const tab = browserType === webkit && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
   const poster = '/?entrance=poster'
-  function posterRequests(page: import('playwright').Page) {
+  const station = '/?entrance=station'
+  function apiRequests(page: import('playwright').Page) {
     const requests: string[] = []
     page.on('request', r => {
       const path = new URL(r.url()).pathname
@@ -71,59 +72,49 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     })
     return requests
   }
-  for (const [error, message, action, member] of [
-    ['', '', 'Sign in with Google', 'A'],
-    ['access_denied', 'Sign-in canceled.', 'Continue with Google', 'B'],
-    ['login_failed', 'We couldn’t sign you in.', 'Try again with Google', 'A'],
-  ]) {
-    test(`${engine}: poster ${error || 'sign-in'} returns to the first tap without printing`, async t => {
-      const { page, origin, starts, heading } = await open(t, 'dev', true)
-      const requests = posterRequests(page)
-      await page.goto(origin + poster + (error && '&error=' + error))
-      assert.equal(await heading.textContent(), 'Watch your climbs.')
-      assert.deepEqual(await page.getByRole('alert').allTextContents(), message ? [message] : [])
-      await page.getByRole('button', { name: action }).tap()
-      const picker = page.getByRole('link', { name: 'Sign in as member ' + member })
-      await picker.waitFor()
-      const auth = '/api/gyms/theclimb-seongsu/auth/'
-      assert.deepEqual(await starts(), [origin + auth + 'google?next=poster'])
-      await picker.press('Enter')
-      await page.waitForURL(origin + poster)
-      assert.equal(await heading.textContent(), 'Tap here.')
-      assert.deepEqual(requests, ['GET /api/session', 'GET ' + auth + 'google', 'GET ' + auth + 'dev', 'GET ' + auth + 'dev', 'GET /api/session'])
-    })
-  }
-  test(`${engine}: poster keeps two mobile browser sessions separate`, async t => {
+  test(`${engine}: station discards extra tap data before checking the session or starting login`, async t => {
+    const { page, origin, login } = await open(t, 'dev', true)
+    await page.addInitScript(() => history.replaceState({ tap: 'discard' }, ''))
+    const check = page.waitForRequest(session)
+    await page.goto(origin + station + '&tap=discard#discard')
+    await login.waitFor()
+    assert.equal((await check).headers().referer, origin + station)
+    assert.deepEqual(await page.evaluate(() => [location.href, history.state]), [origin + station, null])
+    const start = page.waitForRequest('**/auth/google?*')
+    await login.tap()
+    assert.equal((await start).headers().referer, origin + station)
+  })
+  async function separateSessions(t: TestContext, address: string, title: string, instruction: string) {
     const { page: first, origin, anotherPage } = await open(t, 'dev', true)
     const second = await anotherPage()
     second.setDefaultTimeout(5000)
     for (const [page, member] of [[first, 'A'], [second, 'B']] as const) {
-      await page.goto(origin + poster)
-      assert.equal(await page.locator('h1').textContent(), 'Watch your climbs.')
+      await page.goto(origin + address)
+      assert.equal(await page.locator('h1').textContent(), title)
       await page.getByRole('button', { name: 'Sign in with Google' }).tap()
       await page.getByRole('link', { name: 'Sign in as member ' + member }).press('Enter')
-      await page.waitForURL(origin + poster)
-      assert.equal(await page.locator('h1').textContent(), 'Tap here.')
+      await page.waitForURL(origin + address)
+      assert.equal(await page.locator('h1').textContent(), instruction)
     }
     await first.context().clearCookies()
     await first.reload()
-    assert.equal(await first.locator('h1').textContent(), 'Watch your climbs.')
+    assert.equal(await first.locator('h1').textContent(), title)
     await second.reload()
-    assert.equal(await second.locator('h1').textContent(), 'Tap here.')
-  })
-  test(`${engine}: signed-in poster checks only the current session on entry, reload and restore`, async t => {
+    assert.equal(await second.locator('h1').textContent(), instruction)
+  }
+  async function checkOnRestore(t: TestContext, address: string, title: string, instruction: string) {
     const { page, login, heading } = await open(t, undefined, true)
-    const requests = posterRequests(page)
+    const requests = apiRequests(page)
     let signedIn = true
     await page.route(session, route => route.fulfill(signedIn ? { status: 204 } : enabled))
-    await page.goto(origin + poster)
-    assert.equal(await heading.textContent(), 'Tap here.')
+    await page.goto(origin + address)
+    assert.equal(await heading.textContent(), instruction)
     assert.ok(await page.getByRole('img', { name: 'Unlocked phone next to the station’s NFC mark' }).isVisible())
     assert.ok(await page.getByText('NFC', { exact: true }).isVisible())
     assert.deepEqual(await page.locator('p').allTextContents(), ['Hold your unlocked phone near the station’s NFC mark.', 'If a notification appears, open it.'])
     assert.equal(await page.locator('button, a, form, video').count(), 0)
     await page.reload()
-    assert.equal(await heading.textContent(), 'Tap here.')
+    assert.equal(await heading.textContent(), instruction)
     const restore = () => page.evaluate(() => {
       dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
       const cleared = !document.querySelector('h1')
@@ -131,13 +122,51 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       return cleared
     })
     assert.ok(await restore())
-    assert.equal(await heading.textContent(), 'Tap here.')
+    assert.equal(await heading.textContent(), instruction)
+    await page.evaluate(() => { document.cookie = 'chalkcut-home-sign-out=1; Path=/' })
+    assert.ok(await restore())
+    await page.getByRole('link', { name: 'View clips' }).waitFor()
+    assert.equal(await page.locator('h1, form').count(), 0)
+    await page.evaluate(() => { document.cookie = 'chalkcut-home-sign-out=; Path=/; Max-Age=0' })
     signedIn = false
     assert.ok(await restore())
     await login.waitFor()
-    assert.equal(await heading.textContent(), 'Watch your climbs.')
+    assert.equal(await heading.textContent(), title)
     assert.deepEqual(requests, Array(4).fill('GET /api/session'))
-  })
+  }
+  for (const [name, address, title, instruction, next, step] of [
+    ['poster', poster, 'Watch your climbs.', 'Tap here.', 'poster', 'the first tap'],
+    ['station', station, 'Sign in to check in.', 'Tap again.', 'onsite', 'a new tap'],
+  ]) {
+    test(`${engine}: ${name} keeps two mobile browser sessions separate`, t => separateSessions(t, address, title, instruction))
+    test(`${engine}: signed-in ${name} checks only the current session on entry, reload and restore`, t => checkOnRestore(t, address, title, instruction))
+    for (const [error, message, action, member] of [
+      ['', '', 'Sign in with Google', 'A'],
+      ['access_denied', 'Sign-in canceled.', 'Continue with Google', 'B'],
+      ['login_failed', 'We couldn’t sign you in.', 'Try again with Google', 'A'],
+    ]) {
+      test(`${engine}: ${name} ${error || 'sign-in'} returns to ${step} without printing`, async t => {
+        const { page, origin, starts, heading } = await open(t, 'dev', true)
+        const requests = apiRequests(page)
+        await page.goto(origin + address + (error && '&error=' + error))
+        assert.equal(await heading.textContent(), title)
+        if (address === station) {
+          assert.equal(await page.locator('header').textContent(), 'The Climb Seongsu')
+          assert.ok(await page.getByText('Already signed in elsewhere? Sign in here too.').isVisible())
+        }
+        assert.deepEqual(await page.getByRole('alert').allTextContents(), message ? [message] : [])
+        await page.getByRole('button', { name: action }).tap()
+        const picker = page.getByRole('link', { name: 'Sign in as member ' + member })
+        await picker.waitFor()
+        const auth = '/api/gyms/theclimb-seongsu/auth/'
+        assert.deepEqual(await starts(), [origin + auth + 'google?next=' + next])
+        await picker.press('Enter')
+        await page.waitForURL(origin + address)
+        assert.equal(await heading.textContent(), instruction)
+        assert.deepEqual(requests, ['GET /api/session', 'GET ' + auth + 'google', 'GET ' + auth + 'dev', 'GET ' + auth + 'dev', 'GET /api/session'])
+      })
+    }
+  }
   test(`${engine}: home signs in and returns to the first visit without printing`, async t => {
     const { page, origin, starts, login, heading } = await open(t, 'dev')
     const writes: string[] = []
