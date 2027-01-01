@@ -34,13 +34,16 @@ export function signingOut() {
   catch { return true }
 }
 
-export function mountPrintGuidance(root: HTMLElement, path: string, notify: (state: Notice) => void, reentry = () => false) {
+export function mountPrintGuidance(
+  root: HTMLElement, path: string, notify: (state: Notice) => void, reentry = () => false, startedAt?: number,
+) {
   const classes = [checkin, entryTheme, css.page].filter(name => !root.classList.contains(name))
   root.classList.add(...classes)
   const lifetime = new AbortController()
   const tabs = new BroadcastChannel('chalkcut-sign-out')
   let active: AbortController | undefined
   let timer: number | undefined
+  let transition: Animation | undefined
   async function refresh(request: AbortController) {
     if (signingOut()) return dispose('account-change')
     const { signal } = request
@@ -56,19 +59,38 @@ export function mountPrintGuidance(root: HTMLElement, path: string, notify: (sta
     if (response?.status === 401 || response?.status === 404) return dispose(response.status)
     if (job?.status === 'pending') timer = window.setTimeout(() => refresh(request), 1000)
     else if (job?.status === 'printed' && typeof job.email === 'string' && /^[^\s@]+@example\.invalid$/.test(job.email)) {
-      render(reentry() ? <main class={css.help}><section class={css.main}>
-        <img class={css.wordmark} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" />
-        <h1 class={`${css.title} ${css.returnTitle}`}>Already checked in.</h1>
-        <div class={`${css.photo} ${css.returning}`}><img class={css.image} src="/checkin/frames/rear/action-3.webp" alt="" /></div>
-        <a class={css.clips} href="/clips">View clips</a>
-      </section></main> : <Guidance email={job.email} />, root)
-      notify('printed')
+      const remaining = startedAt === undefined ? 0 : Math.ceil(startedAt + 2000 - performance.now())
+      const show = () => complete(job.email, signal)
+      if (remaining > 0) timer = window.setTimeout(show, remaining)
+      else void show()
     } else render(<Guidance help />, root)
+  }
+  async function complete(email: string, signal: AbortSignal) {
+    if (signingOut()) return dispose('account-change')
+    const returning = reentry()
+    const fade = startedAt !== undefined && !returning && !matchMedia('(prefers-reduced-motion: reduce)').matches
+    const content = fade ? root.querySelector('section') : null
+    if (content) {
+      transition = content.animate({ opacity: [1, 0] }, 175)
+      await transition.finished.catch(() => {})
+      if (signal.aborted) return
+      if (signingOut()) return dispose('account-change')
+    }
+    render(returning ? <main class={css.help}><section class={css.main}>
+      <img class={css.wordmark} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" />
+      <h1 class={`${css.title} ${css.returnTitle}`}>Already checked in.</h1>
+      <div class={`${css.photo} ${css.returning}`}><img class={css.image} src="/checkin/frames/rear/action-3.webp" alt="" /></div>
+      <a class={css.clips} href="/clips">View clips</a>
+    </section></main> : <Guidance email={email} />, root)
+    transition = content?.animate({ opacity: [0, 1] }, 175)
+    notify('printed')
   }
   function leave() {
     active?.abort()
     active = undefined
     clearTimeout(timer)
+    transition?.cancel()
+    startedAt = undefined
     render(null, root)
   }
   function enter() {

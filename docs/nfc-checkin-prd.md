@@ -80,7 +80,7 @@
 | K01 | 현장 · 실물 표식 | **Unlock your phone. Tap here.** 휴대폰을 댈 위치를 표시한다. |
 | C01 | 태깅 후 인증 필요 | 라임색 첫 화면에 휴대폰 그림과 **Tap detected**, **Sign in to check in.**, “Sign in with Google, then tap again to print your sticker.”와 **Sign in with Google** 버튼을 함께 보여준다. 사진과 서비스 소개는 생략한다. 취소와 인증 실패에 따라 F2.2의 재시도 문구를 구분한다. |
 | C02 | 인증 후 현장 방문자 | **Tap again.** 사전 로그인이라면 **Tap here.** 잠금이 풀린 휴대폰과 K01을 크게 보여준다. |
-| C03 | 본인 작업 접수 | **Printing your sticker…** 상태만 갱신한다. 추가 입력을 요구하지 않는다. |
+| C03 | 본인 작업 접수 | 새 출력과 재출력에서 **Printing your sticker…**를 표시한다. 추가 입력 없이 서버가 성공을 확인하고 표시 시작부터 2초 이상 지나면 350ms에 걸쳐 C04로 전환한다. 동작 줄이기 설정에서는 효과를 생략한다. 오류나 결과 불명은 [즉시 안내한다](#f5-중복과-현장-장애). |
 | C04 | 본인 출력 확인 | **You’re checked in.** 등에 붙인 사진, **Stick it on your back before you climb.** 큰 라임색 버튼은 **View clips** 하나다. |
 | C05 | 새 접촉 없이 완료 상태를 다시 연 회원 | **Already checked in.** **View clips**를 제공한다. |
 | C06 | 유효하지 않은 태깅 | **Tap again.** 새 태깅 위치를 보여준다. |
