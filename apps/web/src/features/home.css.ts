@@ -23,7 +23,10 @@ const googleButton = {
   borderWidth: 0, backgroundColor: t.button, font: h.google,
 } as const
 export const google = style({ ...googleButton, margin: h.googleMargin })
-export const stationGoogle = style({ ...googleButton, minHeight: 58 })
+export const stationGoogle = style({
+  ...googleButton, minHeight: 58, marginTop: t.stationLogin.actionGap,
+  '@media': { '(max-height:710px)': { marginTop: t.stationLogin.compactActionGap } },
+})
 export const clips = style({
   ...action, margin: h.clipsMargin, font: h.clips, textDecorationLine: 'none', textAlign: 'center', backgroundColor: tokens.color.accent,
 })

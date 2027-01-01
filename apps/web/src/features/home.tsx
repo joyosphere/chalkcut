@@ -7,18 +7,43 @@ export type MemberDestination = 'home' | 'poster' | 'onsite'
 
 function SignIn({ start, next }: { start: string; next: MemberDestination }) {
   const onsite = next === 'onsite'
-  const layout = onsite ? tap : css
   const error = new URLSearchParams(location.search).get('error')
   const canceled = error === 'access_denied'
   const failed = error === 'login_failed'
-  return <>
-    <div class={layout.photo} />
-    <h1 class={layout.title} tabIndex={-1}>{onsite ? 'Sign in to check in.' : 'Watch your climbs.'}</h1>
-    <p class={layout.copy}>{onsite ? 'Already signed in elsewhere? Sign in here too.' : 'ChalkCut records your climbs so you can watch them at home.'}</p>
-    {(canceled || failed) && <p class={layout.alert} role="alert">{canceled ? 'Sign-in canceled.' : 'We couldn’t sign you in.'}</p>}
+  const alert = (canceled || failed) && <p class={onsite ? tap.alert : css.alert} role="alert">{canceled ? 'Sign-in canceled.' : 'We couldn’t sign you in.'}</p>
+  const icon = onsite ? 21 : 23
+  const action = <>
     <form hidden id="home-login" action={start}><input type="hidden" name="next" value={next} /></form>
-    <button class={onsite ? css.stationGoogle : css.google} form="home-login" type="submit"><img width="23" height="23" src="/checkin/google.svg" alt="" />
+    <button class={onsite ? css.stationGoogle : css.google} form="home-login" type="submit"><img width={icon} height={icon} src="/checkin/google.svg" alt="" />
       {canceled ? 'Continue with Google' : failed ? 'Try again with Google' : 'Sign in with Google'}</button>
+  </>
+  if (onsite) return <main class={tap.login}>
+    <header class={tap.brand}><img class={tap.wordmark} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" /></header>
+    <section class={tap.prompt}>
+      <svg class={tap.detectedPhone} viewBox="0 0 350 240" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="6">
+        <g transform="rotate(-18 161 121)">
+          <rect x="99" y="30" width="115" height="185" rx="19" />
+          <path d="M140 44h33M135 200h42" stroke-linecap="round" /><path d="m127 120 20 20 37-41" stroke-width="10" />
+        </g>
+        <path d="M220 63q17 9 18 29M229 43q30 14 31 49M237 22q44 19 46 69" stroke-linecap="round" />
+      </svg>
+      <b class={tap.detected}>
+        <svg class={tap.tick} viewBox="-14 -14 128 128" aria-hidden="true" width="24" height="24">
+          <path d="M18 51L40 73L84 26" stroke="currentColor" fill="none" stroke-width="11" />
+        </svg>Tap detected
+      </b>
+      <h1 class={tap.loginTitle} tabIndex={-1}>Sign in to<br /> check in.</h1>
+      <p class={tap.loginCopy}>Sign in with Google, then tap again to print your sticker.</p>
+      {alert}
+    </section>
+    {action}
+  </main>
+  return <>
+    <div class={css.photo} />
+    <h1 class={css.title} tabIndex={-1}>Watch your climbs.</h1>
+    <p class={css.copy}>ChalkCut records your climbs so you can watch them at home.</p>
+    {alert}
+    {action}
   </>
 }
 
@@ -38,9 +63,10 @@ type Visit = { lastGym: string | null; previews: { id: string; status: 'ready' |
 const hold = new URL('../../../../docs/design-audit/nfc-prototype/hold.svg', import.meta.url).href
 
 function Station({ authStart, next }: { authStart?: string; next: 'onsite' | 'poster' }) {
+  if (authStart) return <SignIn start={authStart} next={next} />
   return <main class={tap.main}>
     <header class={tap.header}><img class={tap.logo} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" />The Climb Seongsu</header>
-    <section class={tap.content}>{authStart ? <SignIn start={authStart} next={next} /> : <>
+    <section class={tap.content}>
       <h1 class={tap.title}>{next === 'onsite' ? 'Tap again.' : 'Tap here.'}</h1>
       <div class={tap.station} role="img" aria-label="Unlocked phone next to the station’s NFC mark">
         <img class={tap.hold} src={hold} alt="" />
@@ -51,7 +77,7 @@ function Station({ authStart, next }: { authStart?: string; next: 'onsite' | 'po
       </div>
       <p class={tap.copy}>Hold your unlocked phone near the station’s NFC mark.</p>
       <p class={`${tap.copy} ${tap.note}`}>If a notification appears, open it.</p>
-    </>}</section>
+    </section>
   </main>
 }
 

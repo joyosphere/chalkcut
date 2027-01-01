@@ -31,6 +31,12 @@ const [entryTheme, entryContract] = createTheme({
     offset: '17%', phoneLeft: '-23%', phoneTop: '18%',
     left: '19%', bottom: '12%', inset: '1% 6%', size: 'clamp(1rem,6vw,2rem)',
   },
+  stationLogin: {
+    inset: '0 max(6vw, (100vw - 480px) / 2) 6svh', compactBottom: '4svh', gap: '2svh',
+    status: `600 .875rem ${mono},monospace`, title: `700 min(18vw,5rem)/.95 ${sans},sans-serif`, tracking: '-.04em',
+    titleMargin: '2.5svh 0 0', compactTitle: 'min(16vw,9svh)', compactCopy: '1rem',
+    actionGap: '4svh', compactActionGap: '3svh',
+  },
   print: {
     wall: '#0a0b09', gap: 'clamp(16px,3svh,32px)', headerGap: '10px',
     inset: 'max(22px,env(safe-area-inset-top)) max(min(5.8vw,32px),env(safe-area-inset-right)) max(26px,env(safe-area-inset-bottom)) max(min(5.8vw,32px),env(safe-area-inset-left))',

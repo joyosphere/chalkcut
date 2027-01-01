@@ -90,6 +90,7 @@ for (const engine of [chromium, webkit]) test(`${engine.name()} mobile retap`, a
   await t.test('used or expired tap gives directions without lookup', async () => {
     await tap(409)
     await heading(invalid)
+    assert.equal(await page.getByText('Tap detected', { exact: true }).count(), 0)
     assert.match(await page.innerText('main'), /This tap is no longer valid\.\s+NFC\s+Hold your unlocked phone near the station’s NFC mark\./)
     assert.ok(await page.locator('figure img').evaluate(el => el instanceof HTMLImageElement && el.naturalWidth > 0))
     assert.deepEqual(calls, ['issue'])
@@ -192,6 +193,9 @@ for (const engine of [chromium, webkit]) test(`${engine.name()} mobile retap`, a
     await tap(401)
     await page.waitForURL(origin + '/?entrance=station', { timeout: 1500 }).catch(() => null)
     assert.ok(page.url() === origin + '/?entrance=station')
+    await heading('Sign in to check in.')
+    assert.ok(await page.getByText('Tap detected', { exact: true }).isVisible())
+    assert.ok(await page.getByRole('button', { name: 'Sign in with Google', exact: true }).isEnabled())
     assert.deepEqual(calls, ['issue'])
   })
   await t.test('prerendered tap never issues', async () => {
