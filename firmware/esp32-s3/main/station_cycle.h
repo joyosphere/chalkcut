@@ -28,7 +28,7 @@ typedef struct {
 } CycleIO;
 
 // Serialize per printer. A candidate permits another poll, not a retry.
-// Caller owns CycleBuffer (512 body, 1061 job, 4635 label, 92 parser bytes plus length/padding).
+// Caller owns CycleBuffer (512 body, 1062 job, 4635 label, 92 parser bytes plus length/padding).
 // Supply station_claim/report and synchronous operations. Windows total 20 s
 // (5 claim + 10 from send entry + 5 report), plus local work and any blocking
 // SDK overrun (e.g. DNS); no hard wall-time bound. Use monotonic us in [0, INT64_MAX - 10000000].

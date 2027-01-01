@@ -11,6 +11,7 @@ typedef struct {
     char id[37];
     char marker_bits[sizeof ((StationClaim *)0)->bytes];
     char dictionary_version[sizeof ((StationClaim *)0)->bytes];
+    char member; // 'a' or 'b' for a member label, zero for the original response fixture.
 } StationJob;
 
 // Supply the result and bytes of the same request, plus trusted NUL-terminated

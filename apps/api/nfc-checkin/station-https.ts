@@ -3,10 +3,12 @@ import pg, { type Pool } from 'pg';
 import { trialStationAttempt } from './station-attempt.js';
 import { isTrialId } from './station-authorization.js';
 import { trialStationClaim } from './station-job-claim.js';
+import type { TrialReporter } from './types.js';
 
 const attemptPrefix = '/trial/attempt/';
 
-export function trialStationHttps(db: Pool, current: () => unknown, tls: { key: Buffer; cert: string }) {
+export function trialStationHttps(db: Pool, current: () => unknown, tls: { key: Buffer; cert: string },
+  label?: TrialReporter['memberKey']) {
   const claim = trialStationClaim(db, current);
   const attempt = trialStationAttempt(db, current);
   const server = createServer({ key: tls.key, cert: tls.cert }, async (req, res) => {
@@ -23,8 +25,12 @@ export function trialStationHttps(db: Pool, current: () => unknown, tls: { key: 
       const job = await claim(req);
       if (job === 'denied') return empty(403);
       if (!job) return empty(204);
+      const memberKey = label?.(job.jobId);
+      if (label && (!memberKey || job.dictionaryVersion !== 'trial-6x6' || !/^[01]{36}$/.test(job.markerBits))) {
+        return empty(403);
+      }
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(job));
+      res.end(JSON.stringify({ ...job, memberKey }));
     } catch (error) {
       const route = jobId === undefined ? '/trial/claim' : '/trial/attempt';
       const kind = error instanceof pg.DatabaseError ? 'DatabaseError' : error instanceof Error ? 'Error' : 'NonError';

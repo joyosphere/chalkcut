@@ -301,6 +301,13 @@ node_modules/.bin/tsc -p apps/api && cat "$hash_file" - | node apps/api/.build/t
 - 전송 전에는 `unsent`, 전송 시작(`start`) 후에는 `unknown` 또는 정상 후보를 보고한다. 서버와 같은 밀리초 시계에서 시작 < 같은 작업의 `^HV` < 새 `~HS` 질의 < 보고 처리 시각이어야 한다. 오류와 잔여 작업이 없을 때만 `printed`로 인정한다. 시작 후 10초가 되면 다음 조회나 보고에서 `unknown`을 확정한다. 첫 판정을 유지하며 자동으로 재전송하지 않는다.
 - 발급 트랜잭션을 커밋하기 전에 서버가 합성 회원별로 준비한 `verifiedEmails`에서 `@example.invalid` 주소를 작업에 연결한다. 스테이션이 커밋 직후 인수해도 첫 보고를 받으며, 롤백하면 연결을 지운다. 새 GET은 `printed`일 때만 `status`와 `email`을 함께 반환하며, 이때 주소가 없으면 빈 500을 반환한다. 나머지 상태와 기존 GET은 `status`만 반환한다. 이 시험용 연결과 결과는 서버를 종료하면 사라진다. 실물 출력이나 수령을 보장하지 않는다.
 
+## 회원 대기열과 스테이션 연결
+
+[격리 시험 전용 함수](test/support/station-queue.ts) `stationQueue({ db, station, printer, tokenHash, tls, report })`에 회원 발급에 쓰는 풀, 스테이션 ID, 암장·프린터 ID 쌍과 `simulation.connect`로 받은 보고 함수를 그대로 넘긴다. 인증에는 시험 토큰 해시와 임시 TLS 설정을 쓴다. 호출자가 반환값의 `server`를 격리망에서 열고 닫는다. 별도 작업을 만들지 않는다.
+
+- [HTTPS 인수 응답](#e3h--격리-스테이션-https)에 이 연결에서만 `memberKey`를 추가한다. 발급 시 보관한 합성 주소가 `member-a@example.invalid` 또는 `member-b@example.invalid`일 때만 각각 `member-a`, `member-b`를 보낸다. [펌웨어](../../firmware/esp32-s3/README.md#76mm-합성-라벨-조립)와 같은 `trial-6x6` 사전과 36비트 무늬 목록을 준비한다. 인수 후 주소·사전·비트 형식이 맞지 않으면 빈 403으로 거부하고 같은 작업을 다시 전달하지 않는다.
+- 시도 보고만으로는 완료되지 않는다. 같은 프로세스에서 반환받은 `report(jobId, event)`로 [회원별 출력 안내](#격리-스테이션의-회원별-출력-안내)의 전송 시작과 관측 결과를 전달한다. 장비의 결과를 읽는 연결은 별도로 준비한다. [격리 시험](test/login-session.test.ts)의 `Member queue` 항목은 회원 두 명의 발급 순서, 인증 거부, 동시 인수와 결과 대조를 확인한다.
+
 ## 두 회원의 가상 스테이션 회귀 검사
 
 [API 시험 준비](#api와-체크인-테스트)를 마치고 저장소 루트에서 `npm test -w @chalkcut/api`를 실행한다. [가상 스테이션 시험](test/virtual-station.test.ts)은 전용 임시 DB와 로컬 HTTPS를 사용한다. WebKit과 Chromium에서 각각 새 모바일 세션을 열고 [가상 버튼](../../firmware/esp32-s3/sen21274.mjs)을 한 번 누를 때마다 새 주소를 연다.

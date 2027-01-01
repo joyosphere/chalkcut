@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { TrialPrinter, TrialReporter } from './types.js';
+import type { TrialEvent, TrialPrinter, TrialReporter } from './types.js';
 
 type Result = { jobId: string; status: 'unsent' | 'unknown' } | { jobId: string; status: 'printed'; completedAt: number };
 type Job = { userId: string; email?: string; started?: number; result?: Result };
@@ -13,7 +13,7 @@ export function printSimulation(db: Pool, now: () => Date, station: string, prin
     }
     return job?.result;
   }
-  const report: TrialReporter = async (jobId, event) => {
+  async function report(jobId: string, event: TrialEvent) {
     const job = jobs.get(jobId);
     if (!job) return;
     const claim = await db.query(`SELECT FROM station_trial.claims c
@@ -37,9 +37,15 @@ export function printSimulation(db: Pool, now: () => Date, station: string, prin
       job.started < event.hvAt && event.hvAt < event.queriedAt && event.queriedAt < at) {
       job.result = { jobId, status: 'printed', completedAt: at };
     }
+  }
+  // Use the same immutable address snapshot as the member's completion screen.
+  const memberKey: TrialReporter['memberKey'] = jobId => {
+    const email = jobs.get(jobId)?.email;
+    if (email === 'member-a@example.invalid') return 'member-a';
+    if (email === 'member-b@example.invalid') return 'member-b';
   };
   return {
-    report,
+    report: Object.assign(report, { memberKey }),
     bind(jobId: string, userId: string, email?: string) {
       jobs.set(jobId, { userId, email: email && /^[^\s@]+@example\.invalid$/.test(email) ? email : undefined });
       return () => jobs.delete(jobId);
