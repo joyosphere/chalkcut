@@ -1,0 +1,40 @@
+@font-face { font-family:Syne; src:url(/apps/web/public/checkin/fonts/syne.ttf); font-weight:400 800 }
+@font-face { font-family:Martian; src:url(/apps/web/public/checkin/fonts/martianmono.ttf); font-weight:400 800 }
+* { box-sizing:border-box }
+body { margin:0; background:#0a0b09; color:#fafbf7; font:16px/1.55 Syne,"Apple SD Gothic Neo",sans-serif; word-break:keep-all }
+header, main, .wide { max-width:1480px; margin:auto; padding:0 clamp(18px,4vw,56px) }
+header { padding-top:36px }
+h1 { font-size:clamp(44px,7vw,92px); line-height:1; letter-spacing:-.04em; font-weight:800; margin:44px 0 18px }
+h2 { font-size:30px; line-height:1.1; letter-spacing:-.02em; margin:0 }
+p { color:#c7cabb; max-width:40em; margin:10px 0 0 }
+fieldset { border:0; padding:0; margin:30px 0 36px; display:flex; flex-wrap:wrap; gap:6px 20px }
+legend { float:left; padding:0; margin-right:4px; line-height:44px; color:#c7cabb }
+label { display:flex; align-items:center; gap:8px; min-height:44px; cursor:pointer }
+input { appearance:none; width:20px; height:20px; margin:0; border-radius:50%; background:var(--ink); outline-offset:3px; cursor:pointer }
+input:checked { outline:2px solid #fafbf7 }
+input:focus-visible { outline:3px solid #d4ff27 }
+main section { display:grid; grid-template-columns:200px minmax(0,1fr); gap:28px; border-top:1px solid #343531; padding:22px 0 0 }
+main section > div:first-child { padding-bottom:20px }
+.frame { container-type:inline-size }
+.wall { --hole:radial-gradient(circle,#060705 1.5%,#32342d 2% 4.4%,transparent 5.2%); position:relative; background:var(--hole) 0 0/var(--p) var(--p) }
+.frame .wall { --p:calc(100cqw / 16); display:grid; grid-template-columns:repeat(4,1fr) }
+figure { position:relative; margin:0; height:calc(var(--p) * 5) }
+figure img, #mix img { position:absolute }
+figcaption { position:absolute; left:8%; right:4%; bottom:calc(var(--p) * .12); font-size:14px; line-height:1.35; color:#c7cabb }
+figcaption b { display:table; background:#e4dfc9; color:#141416; font:600 12px/1 Martian,monospace; padding:7px 10px 7px 8px; rotate:-2deg; margin-bottom:5px }
+figure:nth-child(even) b { rotate:1.4deg }
+figcaption span { background:#0a0b09; box-decoration-break:clone; -webkit-box-decoration-break:clone; padding:1px 4px 1px 0 }
+.wide { padding-top:44px; margin-top:44px; container-type:inline-size }
+.wide > h2 { border-top:1px solid #343531; padding-top:22px }
+#sizes { margin-top:20px; display:grid; gap:18px }
+#sizes div { display:flex; flex-wrap:wrap; gap:22px; align-items:center }
+#sizes img { object-fit:contain; flex:none }
+#mix { --p:calc(100cqw / 18); height:calc(var(--p) * 9); margin-top:22px; overflow:hidden }
+ul { list-style:none; padding:0; margin:18px 0 80px; color:#c7cabb } li { padding:4px 0 }
+a { color:#fafbf7; text-underline-offset:4px; margin-right:10px } a:focus-visible { outline:3px solid #d4ff27 }
+@media (max-width:900px) {
+  main section { grid-template-columns:minmax(0,1fr); gap:10px }
+  .frame .wall { --p:calc(100cqw / 8); grid-template-columns:repeat(2,1fr) }
+  figure { height:calc(var(--p) * 6) }
+  #sizes div { gap:12px }
+}
