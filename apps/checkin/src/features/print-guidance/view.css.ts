@@ -32,3 +32,10 @@ export const mark = style({
   position: 'absolute', top: p.top, right: p.right, width: '22%', textAlign: 'center',
   color: p.wall, background: entry.notice.paper, rotate: '8deg', font: p.mark,
 })
+export const hold = style({ position: 'relative', width: 'min(62vw,37svh,320px)', aspectRatio: '1', margin: 'auto' })
+export const nfc = style({
+  position: 'absolute', left: entry.zero, bottom: p.top, rotate: '-9deg', font: p.button,
+  color: p.wall, background: tokens.color.accent, padding: entry.notice.secondaryInset,
+})
+export const returning = style({ minHeight: '35svh' })
+export const returnTitle = style({ '@media': { '(max-width: 360px)': { font: entry.hero } } })

@@ -1,3 +1,4 @@
+import { openTap } from '@chalkcut/checkin/nfc'
 import { h, render } from 'preact'
 import { checkin, entryTheme } from '@chalkcut/ui/themes/checkin'
 import { panel } from './panel.css'
@@ -9,7 +10,9 @@ import { page } from './features/entry.css'
 const clips = location.pathname === '/clips' || location.pathname === '/clips/'
 const entrance = new URLSearchParams(location.search).get('entrance')
 const home = location.pathname === '/' && entrance !== 'qr'
-if (home || clips || location.pathname === checkinPath) {
+if (location.pathname === '/' && ['?entrance=nfc', '?entrance=print'].includes(location.search)) {
+  void openTap(document.body)
+} else if (home || clips || location.pathname === checkinPath) {
   if (home) document.title = 'ChalkCut'
   if (clips) document.title = 'ChalkCut · Your clips'
   let away = false

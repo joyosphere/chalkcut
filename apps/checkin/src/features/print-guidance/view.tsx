@@ -3,7 +3,7 @@ import { checkin, entryTheme } from '@chalkcut/ui/themes/checkin'
 import { render } from 'preact'
 import * as css from './view.css'
 
-function Guidance({ email, help }: { email?: string, help?: boolean }) {
+export function Guidance({ email, help }: { email?: string, help?: boolean }) {
   if (help) return <main class={css.help}><section class={css.main}>
     <img class={css.wordmark} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" />
     <h1 class={`${css.title} ${css.desk}`}>Please ask the front desk for help.</h1>
@@ -26,10 +26,15 @@ function Guidance({ email, help }: { email?: string, help?: boolean }) {
   </main>
 }
 
-const issued = /^\/api\/nfc\/print-guidance\?jobId=[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+export const issued = /^\/api\/nfc\/print-guidance\?jobId=[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 type Notice = 'printed' | 'account-change' | 401 | 404
 
-export function mountPrintGuidance(root: HTMLElement, path: string, notify: (state: Notice) => void) {
+export function signingOut() {
+  try { return document.cookie.split('; ').includes('chalkcut-home-sign-out=1') }
+  catch { return true }
+}
+
+export function mountPrintGuidance(root: HTMLElement, path: string, notify: (state: Notice) => void, reentry = () => false) {
   const classes = [checkin, entryTheme, css.page].filter(name => !root.classList.contains(name))
   root.classList.add(...classes)
   const lifetime = new AbortController()
@@ -37,6 +42,7 @@ export function mountPrintGuidance(root: HTMLElement, path: string, notify: (sta
   let active: AbortController | undefined
   let timer: number | undefined
   async function refresh(request: AbortController) {
+    if (signingOut()) return dispose('account-change')
     const { signal } = request
     timer = window.setTimeout(() => {
       request.abort()
@@ -46,10 +52,16 @@ export function mountPrintGuidance(root: HTMLElement, path: string, notify: (sta
     const job = response?.status === 200 ? await response.json().catch(() => null) : null
     if (signal.aborted) return
     clearTimeout(timer)
+    if (signingOut()) return dispose('account-change')
     if (response?.status === 401 || response?.status === 404) return dispose(response.status)
     if (job?.status === 'pending') timer = window.setTimeout(() => refresh(request), 1000)
     else if (job?.status === 'printed' && typeof job.email === 'string' && /^[^\s@]+@example\.invalid$/.test(job.email)) {
-      render(<Guidance email={job.email} />, root)
+      render(reentry() ? <main class={css.help}><section class={css.main}>
+        <img class={css.wordmark} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" />
+        <h1 class={`${css.title} ${css.returnTitle}`}>Already checked in.</h1>
+        <div class={`${css.photo} ${css.returning}`}><img class={css.image} src="/checkin/frames/rear/action-3.webp" alt="" /></div>
+        <a class={css.clips} href="/clips">View clips</a>
+      </section></main> : <Guidance email={job.email} />, root)
       notify('printed')
     } else render(<Guidance help />, root)
   }
