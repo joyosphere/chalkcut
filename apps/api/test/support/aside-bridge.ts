@@ -26,7 +26,7 @@ function connect() {
         method: 'POST', headers: { 'X-Aside': key }, credentials: 'omit', redirect: 'error', signal,
       });
       if (signal.aborted) return;
-      if (channel.status === 403) return stop();
+      if (channel.status === 403 && key === sessionStorage.getItem('aside')) return stop();
       if (!channel.ok) throw Error();
       key = channel.headers.get('X-Aside')!;
       sessionStorage.setItem('aside', key);

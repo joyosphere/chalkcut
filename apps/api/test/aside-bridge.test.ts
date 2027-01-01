@@ -98,7 +98,8 @@ for (const engine of [chromium, webkit]) test(engine.name() + ' Aside trial', as
     bridge.line(press);
     assert.equal(taps, before);
     const second = await phone(next);
-    await first.page.reload();
+    await Promise.all([first.page.waitForResponse(origin + '/__aside'), first.page.reload()]);
+    assert.equal(await first.page.evaluate(() => document.documentElement.dataset.aside), undefined);
     token = fresh();
     bridge.line(press);
     await second.page.waitForFunction(() => location.search === '?entrance=station');
@@ -175,4 +176,27 @@ for (const engine of [chromium, webkit]) test(engine.name() + ' Aside trial', as
   }
   await t.test('a failed request allows a new listener', () => recover('request'));
   await t.test('a failed response body allows a new listener', () => recover('body'));
+  await t.test('lost launch headers require a fresh pairing after rejection', async () => {
+    const { page } = await phone('/');
+    await page.goto('about:blank');
+    await page.addInitScript(() => {
+      const request = window.fetch;
+      window.fetch = async (...args) => {
+        if (args[0] !== '/__aside') return request(...args);
+        window.fetch = request;
+        const response = await request(...args);
+        await response.body?.cancel();
+        throw Error();
+      };
+    });
+    await page.goto(origin + bridge.pair()).catch(() => assert.fail('Trial navigation failed'));
+    const failed = () => page.waitForFunction(() => document.documentElement.dataset.aside === 'error');
+    await failed();
+    await page.evaluate(() => dispatchEvent(new Event('pagehide')));
+    const rejected = page.waitForResponse(origin + '/__aside');
+    await page.evaluate(() => dispatchEvent(new Event('pageshow')));
+    assert.equal((await rejected).status(), 403);
+    await failed();
+    await phone();
+  });
 });
