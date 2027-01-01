@@ -1,7 +1,4 @@
 #pragma once
-#ifdef ESP_PLATFORM
-#include "driver/rmt_tx.h"
-#endif
 
 // Only the timer task touches RMT. Publish deadlines without waiting for a frame.
 static portMUX_TYPE light_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -31,6 +28,8 @@ static void light_result(unsigned ip, CycleResult result) {
     portEXIT_CRITICAL(&light_lock);
 }
 
+static void light_failed(void) { light_result(0, (CycleResult){.outcome=CYCLE_UNKNOWN}); }
+
 enum Color { DARK, WHITE, AMBER, BLUE, PURPLE, GREEN, CYAN, YELLOW, PINK, RED };
 static enum Color light_color(int64_t now) {
     bool printer = printer_ready;
@@ -52,33 +51,4 @@ static enum Color light_color(int64_t now) {
     if (!printer) return phase < 200000 ? AMBER : DARK;
     if (!ip) return phase < 600000 ? BLUE : DARK;
     return phase < 1000000 ? PURPLE : DARK;
-}
-
-static rmt_channel_handle_t led;
-static rmt_encoder_handle_t encoder;
-static void light_tick(void *arg) {
-    // Asynchronous RMT borrows the GRB bytes until the transaction is done.
-    static const uint8_t grb[][3] = {
-        [DARK]={0}, [WHITE]={16,16,16}, [AMBER]={5,16,0}, [BLUE]={0,0,16},
-        [PURPLE]={0,16,16}, [GREEN]={16,0,0}, [CYAN]={16,0,16},
-        [YELLOW]={16,16,0}, [PINK]={0,16,8}, [RED]={0,16,0}
-    };
-    static int shown = -1;
-    int color = light_color(esp_timer_get_time());
-    rmt_transmit_config_t tx = {.flags.queue_nonblocking = 1};
-    if (shown != color && rmt_transmit(led, encoder, grb[color], 3, &tx) == ESP_OK) shown = color;
-}
-
-static void light_start(void) {
-    rmt_tx_channel_config_t channel = {.gpio_num = GPIO_NUM_38, .clk_src = RMT_CLK_SRC_DEFAULT,
-        .resolution_hz = 20000000, .mem_block_symbols = 48, .trans_queue_depth = 1};
-    rmt_bytes_encoder_config_t bits = {
-        .bit0 = {.level0=1, .duration0=6, .duration1=19},
-        .bit1 = {.level0=1, .duration0=14, .duration1=11}, .flags.msb_first=1};
-    esp_timer_create_args_t options = {.callback=light_tick, .name="status", .skip_unhandled_events=true};
-    esp_timer_handle_t timer;
-    if (rmt_new_tx_channel(&channel, &led) || rmt_new_bytes_encoder(&bits, &encoder) ||
-        rmt_enable(led) || esp_timer_create(&options, &timer)) return;
-    light = (struct Light){.boot = esp_timer_get_time()};
-    esp_timer_start_periodic(timer, 20000);
 }

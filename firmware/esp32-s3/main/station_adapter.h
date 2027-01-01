@@ -29,6 +29,7 @@ typedef struct {
     StationCompletion (*poll)(int64_t deadline);
     bool (*receive)(int64_t deadline, StationPacket *);
     void (*attempt)(void); // Optional, nonblocking, once on label send entry.
+    void (*failed)(void);  // Optional, nonblocking, before reporting a failed print attempt.
 } StationDevice;
 
 // One serialized read. False on any error. Scratch is wiped on either exit.

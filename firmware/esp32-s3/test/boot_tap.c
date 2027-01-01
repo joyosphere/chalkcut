@@ -200,6 +200,8 @@ static void lights(void) {
     CHECK(at_ms(27401) == 0x100500);
     printer_ready = true;
     CHECK(at_ms(27402) == 0x100010);
+    if (station_usb.failed) station_usb.failed();
+    CHECK(at_ms(27403) == 0x100000);
     base = 0;
 }
 int main(void) {

@@ -69,6 +69,7 @@ CycleResult station_cycle(const CycleIO *io, const StationMarker *markers, size_
         result.outcome = CYCLE_UNKNOWN;
         if (tx.start >= 0 && candidate(io, buf, tx.start)) result.outcome = CYCLE_CANDIDATE;
     }
+    if (tx.start >= 0 && result.outcome != CYCLE_CANDIDATE && io->failed) io->failed();
     if (tx.start >= 0) result.recorded = io->report(io->server, result.id, 36) == TRIAL_RECORDED;
     return result;
 }

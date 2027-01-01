@@ -727,7 +727,7 @@ DevKitC-1 v1.1의 [GPIO38 상태등](main/station_light.h)은 앱 초기화를 �
 
 [시험](test/station_trial.c)은 가상 USB와 서버, 시계, NVS를 사용한다. 무응답·오류·잔여 작업, 복구 뒤 다음 작업, 재부팅 뒤 중복 ID, 시리얼 입력 거절·유실과 저장 실패를 검사한다. UART 드라이버, USB 할당, Wi-Fi와 TLS의 실제 동작은 확인하지 않았다.
 
-`clean`, `refused`, `unknown`에서는 [회원 대기열](../../apps/api/README.md#회원-대기열과-스테이션-연결)이 읽는 결과 한 줄을 대조한다. 출력 후보, 미전송, 결과 불명 모두 같은 작업 ID와 시도 보고 여부, 전송 함수 진입 여부를 포함한다.
+`clean`, `refused`, `unknown`에서는 [회원 대기열](../../apps/api/README.md#회원-대기열과-스테이션-연결)이 읽는 결과 한 줄을 대조한다. 출력 후보, 미전송, 결과 불명 모두 같은 작업 ID와 시도 보고 여부, 전송 함수 진입 여부를 포함한다. 전송 거절(`refused`)과 출력 관찰 오류(`observed_error`)가 발생하면 서버에 보고하기 전에 빨강이 켜지고, 보고를 기다리는 중에 이전 초록 표시가 되살아나지 않는지 확인한다.
 
 ```sh
 set -e
@@ -744,7 +744,7 @@ for mode in plain sanitized; do
     main/station_label.c main/station_raster.c main/station_observation.c main/station_job.c \
     "$out/nvs.o" -o "$out/trial"
   for t in gone_before_open missing_before_open gone_at_claim invalid_open \
-      stuck late_device enumerated boot clean duplicate silence error pending late refused unknown disconnect retry loss storage; do
+      stuck late_device enumerated boot clean duplicate silence error pending late refused observed_error unknown disconnect retry loss storage; do
     "$out/trial" "$t"
   done
 done

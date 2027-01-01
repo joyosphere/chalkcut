@@ -84,6 +84,6 @@ CycleResult station_adapter_cycle(StationDevice *device, StationServer server, c
                                   size_t count, CycleBuffer *buf, bool *entered) {
     *entered = false;
     Attempt a = {.device=device, .entered=entered};
-    CycleIO io = {&a, server, claim, report, send_label, now, read_in, query, proven};
+    CycleIO io = {&a, server, claim, report, send_label, now, read_in, query, proven, device->failed};
     return station_cycle(&io, markers, count, buf);
 }
