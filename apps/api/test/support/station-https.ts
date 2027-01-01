@@ -11,11 +11,12 @@ const key = execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-no
   '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1',
   '-keyout', process.platform === 'darwin' ? '/dev/stdout' : '-'], { stdio: 'pipe' });
 const cert = new X509Certificate(key).toString();
+export const trialTls = { key, cert };
 
 type Options = { method?: string; headers?: RequestOptions['headers']; body?: string; ca?: string };
 
 export async function loopback(t: TestContext, db: Pool, current: () => unknown, token: string) {
-  const server = trialStationHttps(db, current, { key, cert });
+  const server = trialStationHttps(db, current, trialTls);
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
