@@ -26,6 +26,7 @@ node --test .build/test/virtual-station.test.js
 "$bin/createdb" -h "$root" -p 5432 -U fixture -T postgres member_trial_test
 node --test .build/test/member-trial.test.js
 node --test .build/test/aside-bridge.test.js
+node --test .build/test/station-walkthrough.test.js
 node --test .build/test/tap-activation.test.js
 node --test .build/test/station-authorization.test.js
 node --test .build/test/clip-media.test.js

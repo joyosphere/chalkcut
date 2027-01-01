@@ -334,3 +334,18 @@ node_modules/.bin/tsc -p apps/api && cat "$hash_file" - | node apps/api/.build/t
 3. `html[data-aside=ready]`가 나타나면 줄바꿈을 제거한 완전한 한 줄을 `line(text)`에 전달한다. 정확히 `CHALKCUT_TAP`일 때만 창이 현장 진입 주소를 연다. 연결이 없을 때 들어온 입력은 버린다. 로그인 뒤에는 다시 태그한다.
 4. `html[data-aside=error]`와 콘솔 경고가 뜨면 창을 숨겼다가 다시 연다. 첫 연결에서 응답을 잃으면 이미 사용한 시작 주소로는 연결할 수 없다. 창을 다시 열어도 오류가 남으면 `pair()`를 다시 호출하고 새 시크릿 세션에서 새 시작 주소를 연다.
 5. `npm test -w @chalkcut/api`의 [모바일 시험](test/aside-bridge.test.ts)은 Chromium과 WebKit에서 합성 신호와 미로그인 응답을 사용한다. 실제 Aside 실행과 직렬 입력, Google 인증과 인쇄는 별도 확인한다.
+
+## 두 회원의 현장 체험
+
+[API 시험 준비](#api와-체크인-테스트)를 마치고 Node.js 26.15.1, PostgreSQL 18.7의 `bin`과 OpenSSL을 `PATH`에 둔다. 장비 담당자 한 명만 [장비 절차](../../firmware/esp32-s3/README.md#설정과-시작-순서)에 따라 격리망에서 실행한다. 루트에서 아래 명령의 표준 입력에 전용 9600bps 어댑터의 LF 단위 출력을 연결한다. 설정 중에도 파이프를 열어 두고 원문은 저장하지 않는다.
+
+```sh
+sh apps/api/test/station-walkthrough.sh "$listen_ipv4" "$station_dns"
+```
+
+1. 첫 JSON의 `url`에서 보드용 DNS 이름과 포트를 읽는다. `certificate`와 `markers` 경로의 공개 PEM과 두 무늬로 시험 앱을 준비하고, `tokenFile`에서 읽은 64바이트를 장치에만 전달한다. 키와 토큰, 시작 주소와 태깅 주소를 출력하거나 기록하지 않는다. 브라우저용 `origin`은 루프백 전용이다.
+2. Aside 시크릿 iPhone 환경의 최상위 창에서 `pairFile`의 주소를 한 번 연다. [수신 준비](#로컬-태깅과-모바일-창-연결) 후 BOOT를 한 번 누른다. 출력 없이 로그인으로 이동한다. 취소는 같은 창에서 `/?entrance=station&error=access_denied`로 모사한다. 재시도하고 개발 로그인에서 A를 선택한다. **Tap again.**과 홈의 **Welcome.**을 확인한다.
+3. 준비 후 BOOT를 다시 누른다. **Printing your sticker…**에서 새로고침해도 작업은 하나다. 장치의 정상 판정 뒤 **View clips**를 눌러 본인 영상만 재생하고 저장한다. 스테이션이 작업을 인수한 사실과 실제 배출을 구분한다.
+4. 첫 JSON의 `pid`로 `kill -USR2 "$pid"`를 실행한다. 파일이 교체되면 새 시크릿 프로필에서 새 주소를 연다. 같은 창에서 `/?entrance=poster`로 이동하고 B로 로그인해 **Tap here.**를 확인한 뒤 BOOT를 한 번 누른다.
+5. **Please ask the front desk for help.**가 뜨면 프린터를 고친다. 덮개를 닫았다면 PAUSE를 한 번 누른다. 앞 라벨이 뒤늦게 나올 수 있다. 스테이션이 같은 작업을 다시 보내지 않는지 확인하고 미수령 시에만 새로 태그해 같은 무늬로 받는다. B의 영상함에서 A의 클립이 보이지 않는지 확인한다.
+6. 두 회원을 합쳐 최대 세 건만 인수한다. 재시작해도 실물 승인 한도는 늘어나지 않는다. 전송 시도와 실제 배출을 따로 세고 서울 자정 전에 입력을 닫는다. [실행기](test/station-walkthrough.ts)가 연결을 닫고 임시 DB와 설정을 정리한다. [자동 검사](test/station-walkthrough.test.ts)에서는 직렬 입력과 스테이션을 모사한다.
