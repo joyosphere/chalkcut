@@ -5,6 +5,6 @@ export type TrialEvent = 'start' | 'unknown' | 'unsent' |
 export type TrialReporter = {
   (jobId: string, event: TrialEvent): Promise<void>;
   memberKey(jobId: string): 'member-a' | 'member-b' | undefined;
-  claimed(jobId: string): void;
+  beginClaim(): (jobId: string) => boolean;
   disconnect(): void;
 };

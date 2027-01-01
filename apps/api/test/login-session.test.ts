@@ -1511,6 +1511,24 @@ test('Station result: a changed station binding cannot finish the job', async t 
   assert.deepEqual(await read(), { status: 'unknown' });
 });
 
+test('Station result: disconnect while claiming rejects the delayed label and its verdict', async t => {
+  const { enqueue, receive, line, disconnect } = await memberQueue(t);
+  const a = await enqueue('member-a'), b = await enqueue('member-b', markers[1]);
+  const [pending] = await overlap('LOCK TABLE station_trial.claims IN SHARE MODE',
+    () => [receive()], async () => { disconnect(); });
+  const response = await pending;
+  const before = await a.read();
+  await line(candidate(a.job.jobId));
+  const after = await a.read();
+  assert.deepEqual(before, { status: 'unknown' });
+  assert.ok(isDeepStrictEqual(after, { status: 'unknown' }));
+  assert.deepEqual([response.status, response.text.length], [403, 0]);
+  assert.deepEqual(JSON.parse((await receive()).text), b.job);
+  await line(candidate(b.job.jobId));
+  assert.ok(isDeepStrictEqual(await b.read(), { status: 'printed', email: b.email }));
+  assert.equal((await receive()).status, 204);
+});
+
 test('Member queue: only the bound station receives both member labels in issue order', async t => {
   const { enqueue, send, receive } = await memberQueue(t);
   assert.equal((await receive()).status, 204);

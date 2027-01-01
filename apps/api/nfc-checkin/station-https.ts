@@ -22,10 +22,11 @@ export function trialStationHttps(db: Pool, current: () => unknown, tls: { key: 
 
     try {
       if (jobId !== undefined) return empty(await attempt(req, jobId) === 'recorded' ? 204 : 403);
+      const claimed = report?.beginClaim();
       const job = await claim(req);
       if (job === 'denied') return empty(403);
       if (!job) return empty(204);
-      report?.claimed(job.jobId);
+      if (claimed && !claimed(job.jobId)) return empty(403);
       const memberKey = report?.memberKey(job.jobId);
       if (report && (!memberKey || job.dictionaryVersion !== 'trial-6x6' || !/^[01]{36}$/.test(job.markerBits))) {
         report.disconnect();

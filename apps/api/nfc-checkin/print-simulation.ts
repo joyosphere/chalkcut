@@ -7,21 +7,34 @@ type Job = { userId: string; email?: string; started?: number; result?: Result }
 export function printSimulation(db: Pool, now: () => Date, station: string, printer: TrialPrinter) {
   const jobs = new Map<string, Job>();
   let active: { jobId: string; at: number } | undefined;
-  function disconnect() {
-    if (!active) return;
-    const { jobId } = active;
+  let connection = 0;
+  function close(jobId = active?.jobId) {
+    if (!jobId) return;
     const job = jobs.get(jobId);
     if (job) job.result ??= { jobId, status: 'unknown' };
-    active = undefined;
+    if (active?.jobId === jobId) active = undefined;
   }
-  function claimed(jobId: string) {
-    disconnect();
-    active = { jobId, at: +now() };
+  function disconnect() {
+    connection++;
+    close();
+  }
+  function beginClaim() {
+    const startedOn = connection;
+    return (jobId: string) => {
+      // A late DB response belongs to the old connection, not the current job.
+      if (startedOn !== connection) {
+        close(jobId);
+        return false;
+      }
+      close();
+      active = { jobId, at: +now() };
+      return true;
+    };
   }
   function readPrint(jobId: string, at = +now()) {
     const job = jobs.get(jobId);
     // The device times USB itself. The longer claim window only bounds a missing report.
-    if (active?.jobId === jobId && at - active.at >= 20_000) disconnect();
+    if (active?.jobId === jobId && at - active.at >= 20_000) close();
     if (job && !job.result && job.started !== undefined && at - job.started >= 10_000) {
       job.result = { jobId, status: 'unknown' };
     }
@@ -62,7 +75,7 @@ export function printSimulation(db: Pool, now: () => Date, station: string, prin
     if (email === 'member-b@example.invalid') return 'member-b';
   };
   return {
-    report: Object.assign(report, { memberKey, claimed, disconnect }),
+    report: Object.assign(report, { memberKey, beginClaim, disconnect }),
     bind(jobId: string, userId: string, email?: string) {
       jobs.set(jobId, { userId, email: email && /^[^\s@]+@example\.invalid$/.test(email) ? email : undefined });
       return () => jobs.delete(jobId);
