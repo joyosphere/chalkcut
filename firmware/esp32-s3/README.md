@@ -683,6 +683,24 @@ sh test/station_build.sh "$cert" "$list"
 - 기준 `03764bb`와 같은 합성 무늬 3개와 시험 인증서로 빌드했다. 앱은 753,296바이트에서 753,600바이트로 늘었고, 1,048,576바이트 [파티션](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-guides/partition-tables.html)에 남은 공간은 295,280바이트에서 294,976바이트로 줄었다. 실제 인증서와 목록으로 다시 검사한다. 배치 검사는 빌드 설정의 `STATION_CA` 경로에서 인증서를 다시 읽어 OpenSSL로 변환한 PEM 전체와 끝의 NUL이 앱에 연속해 있는지 확인한다. 검사할 때까지 원본 파일을 그대로 둔다.
 - [시험 앱 설정](sdkconfig.station)에서 [Wi-Fi 디버그 출력](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/kconfig-reference.html#config-esp-wifi-debug-print)은 `CONFIG_ESP_WIFI_DEBUG_PRINT=n`으로 끈다. 접속 값과 요청 내용이 진단 메시지에 남지 않도록 [로그 수준](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/system/log.html)은 `CONFIG_LOG_DEFAULT_LEVEL_NONE=y`로 정했다. Wi-Fi와 TLS 모두 기본·최대 수준은 0이다. 네트워크 모듈은 설정 전달 전에도 Wi-Fi 태그가 꺼졌는지 확인한다. 앱은 실행 함수의 응답 한 줄에 LF만 붙인다.
 
+### 격리 스테이션의 BOOT 버튼 입력
+
+로컬 체험에서만 [BOOT 버튼](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html)을 태깅 입력으로 쓴다. 기본값은 `STATION_BOOT_TAP=OFF`다. [빌드와 입력 검사](#빌드와-입력-검사)의 준비물을 사용하고, CMake가 이전 선택을 기억하므로 빌드별로 새 디렉터리를 만든다. 다른 시험 앱에서는 이 옵션을 켤 수 없다.
+
+```sh
+set -e
+dir=$(mktemp -d)
+idf.py -B "$dir" -D SDKCONFIG="$dir/sdkconfig" -D STATION_TRIAL=ON -D STATION_BOOT_TAP=ON \
+  -D STATION_CA="$cert" -D STATION_MARKERS="$list" -D STATION_SNTP=time.test build
+python test/layout.py --station --boot-tap "$dir"
+sh test/boot_tap.sh
+sh test/boot_tap.sh -fsanitize=address,undefined -fno-sanitize-recover=all
+```
+
+- [입력 태스크](main/station_trial.c)는 UART 수신을 시작한 뒤 GPIO0을 풀업 입력으로 약 10ms마다 읽는다. 놓음(높음), 누름(낮음), 다시 놓음을 차례로 각각 6회 연속 확인하면 기존 UART0(9,600 baud, 8N1)으로 `CHALKCUT_TAP`과 LF 한 줄을 보낸다. 부팅할 때 누르고 있던 버튼은 먼저 놓아야 한다. 재설정과 함께 누르면 다운로드 모드로 들어갈 수 있다.
+- 수신 측은 LF로 구분한 본문 전체가 `CHALKCUT_TAP`일 때만 한 번 처리한다. 설정 응답과 버튼 신호는 각각 LF까지 [한 번에 전송](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_driver_uart/src/uart.c#L1675-L1744)한다. 버튼으로 주소를 만들거나 인쇄를 요청하지 않는다. GPIO 설정이나 태스크 생성이 실패해도 설정 수신과 작업 조회는 계속한다.
+- [호스트 검사](test/boot_tap.c)는 가상 GPIO와 UART로 두 빌드의 입력을 비교한다. 포트 열기, 펌웨어 기록, 버튼 조작과 실물 출력은 별도 승인 후 검증한다.
+
 ### 설정과 시작 순서
 
 1. 앱은 [NVS](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/api-reference/storage/nvs_flash.html)를 지우지 않고 초기화한다. 초기화 실패 시 시작하지 않는다. 시리얼 수신과 [프린터 준비 확인](#부팅마다-프린터-확인)을 시작한다.

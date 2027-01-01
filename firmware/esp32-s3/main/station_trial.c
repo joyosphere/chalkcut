@@ -1,6 +1,9 @@
 #include <string.h>
 #include "esp_system.h"
 #include "driver/uart.h"
+#ifdef STATION_BOOT_TAP
+#include "driver/gpio.h"
+#endif
 #include "esp_timer.h"
 #include "nvs_flash.h"
 #include "station_markers.h"
@@ -26,9 +29,37 @@ static void producer(void *arg) {
 }
 
 static void log_line(const char *line) {
-    uart_write_bytes(UART_NUM_0, line, strlen(line));
-    uart_write_bytes(UART_NUM_0, "\n", 1);
+    // The UART driver serializes writes. Keep the LF with its line across tasks.
+    char message[128];
+    size_t n = strlen(line);
+    if (n >= sizeof message) return;
+    memcpy(message, line, n);
+    message[n] = '\n';
+    uart_write_bytes(UART_NUM_0, message, n + 1);
 }
+
+#ifdef STATION_BOOT_TAP
+static void boot_tap(void *arg) {
+    enum { WAIT_RELEASE, ARMED, PRESSED } state = WAIT_RELEASE;
+    // Six equal samples at 10 ms intervals span about 50 ms.
+    enum { STABLE = 6 };
+    unsigned samples = 0;
+    bool previous = false;
+    while (!lost) {
+        bool down = gpio_get_level(GPIO_NUM_0) == 0;
+        if (down != previous) samples = 0;
+        previous = down;
+        if (samples < STABLE && ++samples == STABLE) {
+            if (!down) {
+                if (state == PRESSED) log_line("CHALKCUT_TAP");
+                state = ARMED;
+            } else if (state == ARMED) state = PRESSED;
+        }
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    vTaskDelete(NULL);
+}
+#endif
 
 static void daemon_task(void *arg) {
     uint32_t flags;
@@ -72,6 +103,13 @@ void app_main(void) {
         uart_param_config(UART_NUM_0, &uart) != ESP_OK ||
         uart_driver_install(UART_NUM_0, 4096, 1024, EVENT_COUNT, &events, 0) != ESP_OK ||
         xTaskCreate(producer, "serial", 3072, NULL, 6, NULL) != pdPASS) return;
+
+#ifdef STATION_BOOT_TAP
+    gpio_config_t boot = {.pin_bit_mask = 1ULL << GPIO_NUM_0, .mode = GPIO_MODE_INPUT,
+                          .pull_up_en = GPIO_PULLUP_ENABLE};
+    // Optional input: setup failure must not stop provisioning or polling.
+    if (gpio_config(&boot) == ESP_OK) xTaskCreate(boot_tap, "boot", 3072, NULL, 2, NULL);
+#endif
 
     while (!lost) {
         step(&io);
