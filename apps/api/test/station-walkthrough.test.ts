@@ -3,9 +3,11 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { request } from 'node:https';
+import { dirname } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import pg from 'pg';
 import { chromium, webkit, type Page } from 'playwright';
 import { forward } from './station-walkthrough.js';
 
@@ -70,6 +72,17 @@ test('two phones use the private station runner', { timeout: 90_000 }, async t =
     assert.equal(response.status(), status);
     return response.headers().location;
   }
+  async function pair(page: Page, renew = true) {
+    const old = read(pairFile);
+    if (renew) {
+      process.kill(pid, 'SIGUSR2');
+      for (let i = 0; i < 100 && old === read(pairFile); i++) await delay(20);
+      assert.ok(old !== read(pairFile), 'new phone needs a fresh pairing');
+    }
+    await page.goto(read(pairFile)).catch(() => assert.fail('pair navigation'));
+    await ready(page);
+  }
+  let phoneA!: Page;
   for (const [member, engine] of [['A', webkit], ['B', chromium]] as const) {
     const browser = await engine.launch();
     t.after(() => browser.close());
@@ -77,14 +90,8 @@ test('two phones use the private station runner', { timeout: 90_000 }, async t =
       viewport: { width: 402, height: 874 } });
     page.setDefaultTimeout(10_000);
     const first = member === 'A';
-    const old = read(pairFile);
-    if (!first) {
-      process.kill(pid, 'SIGUSR2');
-      for (let i = 0; i < 100 && old === read(pairFile); i++) await delay(20);
-      assert.ok(old !== read(pairFile), 'new phone needs a fresh pairing');
-    }
-    await page.goto(read(pairFile)).catch(() => assert.fail('pair navigation'));
-    await ready(page);
+    if (first) phoneA = page;
+    await pair(page, !first);
     const login = (name = 'Sign in with Google') => page.getByRole('button', { name }).tap();
     if (first) {
       await tap(page, 401);
@@ -117,9 +124,19 @@ test('two phones use the private station runner', { timeout: 90_000 }, async t =
       assert.equal((await post()).status, 204);
       const again = await tap(page, 201);
       assert.equal(await tap(page, 200), again);
+      await pair(phoneA);
+      assert.equal(await tap(phoneA, 500), undefined);
+      const db = new pg.Client({ host: dirname(pairFile), port: 5432, database: 'postgres', user: 'fixture', ssl: false });
+      await db.connect();
+      try {
+        const counts = await db.query(`SELECT (SELECT count(*)::int FROM station_trial.queue) AS queued,
+          (SELECT count(*)::int FROM station_trial.claims) AS claimed`);
+        assert.deepEqual(counts.rows, [{ queued: 3, claimed: 2 }]);
+      } finally { await db.end(); }
       const retry = JSON.parse((await post()).body);
       assert.ok(again.endsWith(retry.jobId) && retry.jobId !== job.jobId);
       assert.equal(retry.markerBits, job.markerBits);
+      assert.equal((await post()).status, 204);
       id = retry.jobId;
     }
     assert.equal((await post('/trial/attempt/' + id)).status, 204);
@@ -134,6 +151,7 @@ test('two phones use the private station runner', { timeout: 90_000 }, async t =
     assert.equal((await media(job.memberKey)).status(), 200);
     assert.equal((await media(first ? 'member-b' : 'member-a')).status(), 404);
     if (!first) {
+      await pair(page);
       await tap(page, 409);
       assert.equal((await post()).status, 204);
     }
