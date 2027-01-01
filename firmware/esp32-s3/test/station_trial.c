@@ -70,10 +70,20 @@ typedef struct { int num_devices; } usb_host_lib_info_t;
 #define usb_host_lib_info(p) ((p)->num_devices = devices, ESP_OK)
 #include "station_trial.h"
 
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
+#define portENTER_CRITICAL(p) ((void)(p))
+#define portEXIT_CRITICAL(p) ((void)(p))
+static unsigned station_net_ip(void) { return 1; }
+#include "station_light.h"
+static bool failed_print(void) { return !strcmp(scenario, "refused") || !strcmp(scenario, "observed_error"); }
+static unsigned flashes;
+static void flash(void) { flashes++; light_attempt(); }
 static int usb_host_transfer_submit(usb_transfer_t *t) {
     if (t == &in) { assert(!rx); rx = t; return ESP_OK; }
     if (t->num_bytes == 3 && !memcmp(t->data_buffer, "~HS", 3)) { queries++; bytes = answer; }
     else {
+        if (!strcmp(scenario, "clean") || !strcmp(scenario, "refused")) assert(flashes == 1);
         if (!strcmp(scenario, "refused")) return -1;
         printed += t->num_bytes;
         snprintf(hv, sizeof hv, "JOB[%s]\r\n", id);
@@ -123,12 +133,24 @@ bool station_net_ready(void) { return true; }
 esp_err_t station_token_read(char *s) { (void)s; return ESP_ERR_INVALID_ARG; }
 TrialResult station_claim(StationServer server, StationClaim *claim) {
     assert(server.host && server.port);
+    if (failed_print()) {
+        light_result(1, (CycleResult){.outcome=CYCLE_NO_JOB});
+        us += 5000000;
+        answer = HS("1","0");
+    }
     cycles++;
     claim->length = snprintf(claim->bytes, sizeof claim->bytes,
         "{\"jobId\":\"%s\",\"markerBits\":\"%s\",\"dictionaryVersion\":\"trial\"}", id, marker.marker_bits);
     return TRIAL_BODY;
 }
 TrialResult station_report(StationServer server, const char *job, size_t n) {
+    if (failed_print()) {
+        enum Color immediate = light_color(us);
+        assert(us > 5000000 && us < 6000000);
+        us = 9400000; // Still reporting, inside the old heartbeat window.
+        assert(light_color(us) == PURPLE && immediate == RED);
+    }
+    if (!strcmp(scenario, "clean")) assert(light_color(us) != RED);
     assert(server.host && n == 36 && !strcmp(job, id)); reports++; return TRIAL_RECORDED;
 }
 static CycleResult result;
@@ -160,6 +182,8 @@ static void reboot(void) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     scenario = argv[1];
+    station_usb.attempt = flash;
+    station_usb.failed = light_failed;
     reboot();
     if (!strcmp(scenario, "gone_before_open") || !strcmp(scenario, "missing_before_open") ||
         !strcmp(scenario, "gone_at_claim") || !strcmp(scenario, "invalid_open")) {
@@ -247,13 +271,23 @@ int main(int argc, char **argv) {
         check_verdict("candidate");
     }
     if (!strcmp(scenario, "refused")) check_verdict("not sent");
+    if (!strcmp(scenario, "observed_error")) {
+        check_verdict("unknown");
+        assert(restarts == 1 && reports == 1 && printed == STATION_LABEL_SIZE && queries == 2);
+        return 0;
+    }
     if (!strcmp(scenario, "unknown")) check_verdict("unknown");
     if (!strcmp(scenario, "duplicate")) {
         reboot(); tick();
+        assert(flashes == 1);
         assert(cycles == 2 && reports == 1 && printed == STATION_LABEL_SIZE && restarts == 1);
         return 0;
     }
-    if (!strcmp(scenario, "disconnect")) { station_port.gone = true; tick(); }
+    if (!strcmp(scenario, "disconnect")) {
+        event(&(usb_host_client_event_msg_t){.dev_gone.dev_hdl = device}, NULL);
+        assert(station_port.gone && !printer_ready);
+        tick();
+    }
     if (!strcmp(scenario, "unknown") || !strcmp(scenario, "refused") || !strcmp(scenario, "disconnect")) {
         assert(restarts == 1 && reports == 1 && cycles == 1);
         unsigned before = printed;

@@ -19,7 +19,12 @@ bool station_net_ready(void) { return false; }
 int station_net_start(StationNetConfig c) { abort(); }
 bool station_adapter_token(char *s) { abort(); }
 #define STATION_SNTP "time.test"
-#define station_adapter_cycle(...) ((void)ca, (void)&buffer, abort(), (CycleResult){0})
+StationDevice station_usb;
+static CycleResult reply;
+static unsigned ip, calls;
+static bool printer_ready;
+unsigned station_net_ip(void) { return ip; }
+#define station_adapter_cycle(...) ((void)ca, (void)&buffer, calls++, reply)
 #define nvs_flash_init() ESP_OK
 #define esp_restart() abort()
 #define usb_host_lib_handle_events(t,f) ((void)(f), abort())
@@ -61,7 +66,8 @@ static int gpio_config(const gpio_config_t *c) {
 static const char *levels;
 static unsigned tick, writes, taps, at[8], steps, failures;
 static int gpio_get_level(int pin) { assert(pin == 0); return levels[tick] == '1'; }
-static int64_t esp_timer_get_time(void) { return tick * 10000; }
+static int64_t base;
+static int64_t esp_timer_get_time(void) { return base + tick * 10000; }
 #define pdMS_TO_TICKS(n) (n)
 static void vTaskDelay(int ms) {
     if (lost && ms == 1) return; // Main loop idle tick.
@@ -78,6 +84,33 @@ static int uart_write_bytes(int port, const void *buf, size_t n) {
         at[taps++] = tick;
     }
     return n;
+}
+typedef int portMUX_TYPE, esp_timer_handle_t, rmt_channel_handle_t, rmt_encoder_handle_t;
+enum { portMUX_INITIALIZER_UNLOCKED, GPIO_NUM_38 = 38, RMT_CLK_SRC_DEFAULT };
+#define portENTER_CRITICAL(p) ((void)(p))
+#define portEXIT_CRITICAL(p) ((void)(p))
+typedef struct { void (*callback)(void *); const char *name; bool skip_unhandled_events; } esp_timer_create_args_t;
+typedef struct { int gpio_num, clk_src, resolution_hz, mem_block_symbols, trans_queue_depth; } rmt_tx_channel_config_t;
+typedef struct { struct { int duration0, level0, duration1, level1; } bit0, bit1; struct { int msb_first; } flags; } rmt_bytes_encoder_config_t;
+typedef struct { struct { int queue_nonblocking; } flags; } rmt_transmit_config_t;
+static void (*refresh)(void *);
+static bool unavailable, busy;
+static unsigned rgb, frames, setups;
+static int rmt_new_tx_channel(const rmt_tx_channel_config_t *c, int *ch) {
+    assert(c->gpio_num == 38 && c->resolution_hz == 20000000 && c->trans_queue_depth == 1);
+    setups++;
+    return unavailable ? -1 : ESP_OK;
+}
+#define rmt_new_bytes_encoder(c,e) (assert((c)->flags.msb_first && (c)->bit0.duration0 == 6 && (c)->bit1.duration0 == 14), ESP_OK)
+#define rmt_enable(c) ESP_OK
+#define esp_timer_create(c,t) (refresh = (c)->callback, ESP_OK)
+#define esp_timer_start_periodic(t,n) ((void)(t), assert((n) == 20000), ESP_OK)
+static int rmt_transmit(int ch, int encoder, const uint8_t *p, size_t n, const rmt_transmit_config_t *c) {
+    assert(c->flags.queue_nonblocking && n == 3);
+    frames++;
+    if (busy) return -1;
+    rgb = (p[1] << 16) | (p[0] << 8) | p[2];
+    return ESP_OK;
 }
 #include <station_trial.c>
 
@@ -103,7 +136,76 @@ static void run(const char *name, const char *trace, unsigned first, unsigned se
 #endif
 }
 
+static unsigned at_ms(int ms) {
+    base = ms * 1000;
+    tick = 0;
+    if (refresh) refresh(NULL);
+    return rgb;
+}
+static void lights(void) {
+    const char *name = "station lights";
+    unavailable = true;
+    run("LED unavailable", "111111000000111111", 17, 0);
+    CHECK(setups == 1 && !refresh);
+    unavailable = false;
+    run("LED ready", "111111", 0, 0);
+    lost = false;
+    busy = true;
+    CHECK(at_ms(60) == 0 && frames == 1);
+    busy = false;
+    CHECK(at_ms(80) == 0x101010 && at_ms(280) == 0x101010 && frames == 2);
+    CHECK(at_ms(300) == 0 && at_ms(400) == 0x100500 && !at_ms(600) && !at_ms(800) && at_ms(3400) == 0x100500);
+    printer_ready = true;
+    CHECK(at_ms(3410) == 0x000010 && !at_ms(3600) && at_ms(3800) == 0x000010 && !at_ms(4200));
+    ip = 1;
+    CHECK(at_ms(6400) == 0x100010 && !at_ms(6600) && at_ms(6800) == 0x100010 &&
+          !at_ms(7000) && at_ms(7200) == 0x100010 && !at_ms(7600));
+    bool entered = false;
+    at_ms(8450);
+    cycle("", 0, &entered);
+    CHECK(at_ms(9400) == 0x001000 && !at_ms(9500) && at_ms(9600) == 0x001000 && !at_ms(9700));
+    CHECK(at_ms(18449) == 0x001000 && at_ms(18450) == 0x100010);
+    cycle("", 0, &entered);
+    CHECK(at_ms(18451) == 0x001000);
+    ip = 0;
+    CHECK(at_ms(18452) == 0x000010);
+    ip = 2;
+    CHECK(at_ms(18453) == 0x100010);
+    cycle("", 0, &entered);
+    CHECK(at_ms(18454) == 0x001000);
+    ip = 3; // Lost and regained between ticks.
+    CHECK(at_ms(18455) == 0x100010);
+    if (station_usb.attempt) station_usb.attempt();
+    CHECK(at_ms(18460) == 0x101000);
+    reply = (CycleResult){.outcome=CYCLE_CANDIDATE, .recorded=true};
+    cycle("", 0, &entered);
+    CHECK(at_ms(18480) == 0x101000 && at_ms(18860) == 0x100008);
+#ifdef STATION_BOOT_TAP
+    levels = "111111000000111111";
+    if (button) button(NULL);
+    lost = false;
+    CHECK(at_ms(19040) == 0x001010);
+#endif
+    reply.recorded = false;
+    cycle("", 0, &entered);
+    CHECK(at_ms(19060) == 0x100000 && at_ms(21400) == 0x100010);
+    reply.outcome = CYCLE_CLAIM_UNKNOWN;
+    cycle("", 0, &entered);
+    CHECK(at_ms(21420) == 0x100000 && calls == 6);
+    at_ms(24400);
+    reply = (CycleResult){.outcome=CYCLE_CANDIDATE, .recorded=true};
+    cycle("", 0, &entered);
+    CHECK(at_ms(27400) == 0x001000);
+    printer_ready = false;
+    CHECK(at_ms(27401) == 0x100500);
+    printer_ready = true;
+    CHECK(at_ms(27402) == 0x100010);
+    if (station_usb.failed) station_usb.failed();
+    CHECK(at_ms(27403) == 0x100000);
+    base = 0;
+}
 int main(void) {
+    lights();
     run("one release", "111111000000111111", 17, 0);
     run("held at boot", "000000011111000000111111000000111111", 35, 0);
     run("long hold", "111111000000000000000111111111111", 26, 0);

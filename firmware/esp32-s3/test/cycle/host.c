@@ -77,7 +77,7 @@ bool finish(StationReplyParser *parser, StationReply *reply) {
     bool cut = station_reply_end(parser, reply); mark(cut ? 'x' : 'e'); return cut;
 }
 static const CycleIO io = {&s, {.port=443}, claim, report,
-                           send_label, now, read_in, query, proven};
+                           send_label, now, read_in, query, proven, NULL};
 static const StationMarker markers[] = {{"trial", BITS}, {"trial", "1111"}};
 static void check(int line, const char *name, CycleOutcome want, const char *trace, int64_t at, Scenario test) {
     s = test;

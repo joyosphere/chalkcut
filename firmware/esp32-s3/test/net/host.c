@@ -70,10 +70,13 @@ int main(int argc, char **argv) {
         return 0;
     }
     emit(WIFI_EVENT, WIFI_EVENT_STA_CONNECTED);
+    assert(!station_net_ip());
     if (!strcmp(test, "before_ip")) { assert(!requests); return 0; }
     if (!strcmp(test, "early_sync")) { sync_clock(); assert(!station_net_ready()); return 0; }
     int previous = requests;
     emit(IP_EVENT, IP_EVENT_STA_GOT_IP);
+    unsigned initial = station_net_ip();
+    if (!strcmp(test, "at_ip")) assert(initial && !station_net_ready());
     if (!strcmp(test, "at_ip")) { assert(requests == previous + 1); return 0; }
     if (!strcmp(test, "clock_retry") || !strcmp(test, "clock_reconnect")) {
         assert(requests == 1 && !station_net_ready());
@@ -107,16 +110,22 @@ int main(int argc, char **argv) {
         up = 1;
         read_result = ESP_FAIL;
         assert(!station_net_ready());
+        assert(!station_net_ip());
+        read_result = ESP_OK;
+        assert(station_net_ready() && station_net_ip() && station_net_ip() != initial);
         return 0;
     }
     if (!strcmp(test, "lost")) {
         emit(IP_EVENT, IP_EVENT_STA_LOST_IP);
+        assert(!station_net_ip());
         assert(!station_net_ready());
         emit(IP_EVENT, IP_EVENT_STA_GOT_IP);
+        assert(station_net_ip() && station_net_ip() != initial);
         assert(station_net_ready());
         return 0;
     }
     emit(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED);
+    assert(!station_net_ip());
     if (!strcmp(test, "logs")) {
         assert(configured == 1 && logs && !strcmp(clock_config.servers[0], config.server));
         return 0;
@@ -134,6 +143,8 @@ int main(int argc, char **argv) {
     assert(!station_net_ready());
     emit(IP_EVENT, IP_EVENT_STA_GOT_IP);
     assert(connects == 3 && station_net_ready());
+    assert(station_net_ip() && station_net_ip() != initial);
     emit(WIFI_EVENT, WIFI_EVENT_STA_STOP);
+    assert(!station_net_ip());
     assert(!station_net_ready());
 }

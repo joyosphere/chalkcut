@@ -47,6 +47,7 @@ static StationTransfer write_out(StationDevice *d, const char *bytes, size_t n, 
 static StationTransfer send_label(void *ctx, const StationPayload *p) {
     Attempt *a = ctx;
     *a->entered = true;
+    if (a->device->attempt) a->device->attempt();
     StationTransfer result = write_out(a->device, p->bytes, p->size, 0, a->sample + 3000000);
     a->sent = result == TRANSFER_ACCEPTED;
     return result;
@@ -83,6 +84,6 @@ CycleResult station_adapter_cycle(StationDevice *device, StationServer server, c
                                   size_t count, CycleBuffer *buf, bool *entered) {
     *entered = false;
     Attempt a = {.device=device, .entered=entered};
-    CycleIO io = {&a, server, claim, report, send_label, now, read_in, query, proven};
+    CycleIO io = {&a, server, claim, report, send_label, now, read_in, query, proven, device->failed};
     return station_cycle(&io, markers, count, buf);
 }

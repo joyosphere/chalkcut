@@ -25,6 +25,7 @@ typedef struct {
     bool (*read)(void *, int64_t deadline, CycleInput *);
     bool (*query)(void *, int64_t deadline);
     bool (*proven)(void *, uint32_t first, uint32_t last, int64_t query_us);
+    void (*failed)(void);
 } CycleIO;
 
 // Serialize per printer. A candidate permits another poll, not a retry.
