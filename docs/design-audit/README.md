@@ -26,6 +26,8 @@ python3 -m http.server 8765 --bind 127.0.0.1 --directory "$preview"
 
 [공통 원본](nfc-prototype/wall.mjs)만 수정하고 저장소 루트에서 `node docs/design-audit/nfc-prototype/wall.mjs > docs/design-audit/nfc-prototype/hold.svg`로 단독 그림을 다시 만든다. [로컬 검사](../harness.md)에서 승인본과 달라지면 먼저 경로·질감·색·배치를 대조한다. 새 승인 없이 기준값을 바꾸지 않는다.
 
+[분필 홀드 32종](nfc-prototype/holds/README.md)은 2027-01-01에 [디자인 에셋으로 확정됐다](../history/decisions.md#2027-01-01). 아직 어느 화면에도 적용하지 않았으므로 위 규칙은 그대로 유효하다. 사용자가 화면별 배치를 정하면 위 규칙과 검사를 같은 변경에서 고친다.
+
 ## 판정
 체크인에서 영상함으로 넘어갈 때 사진의 역할만 바뀐다. 입구와 등록은 흑백 사진과 홀드 모양으로 다음 행동을 안내하고, 영상함과 재생은 원본 색으로 실제 기록을 보여 준다. 라임은 QR, 성공·선택 상태, 현재 재생 위치에 남긴다. Bodoni는 큰 제목과 Download, Syne는 영상함 조작, Martian Mono는 시간·수치에 쓴다. 체크인 본문의 Space Grotesk까지 영상함에 섞지 않는다. 승인된 워드마크와 형태를 재설계할 필요는 없다.
 
