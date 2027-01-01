@@ -21,27 +21,36 @@ function connect() {
     if (pending || !key) return;
     pending = new AbortController();
     const { signal } = pending;
-    const channel = await fetch('/__aside', {
-      method: 'POST', headers: { 'X-Aside': key }, credentials: 'omit', redirect: 'error', signal,
-    }).catch(() => null);
-    if (!channel?.ok || signal.aborted) return;
-    key = channel.headers.get('X-Aside')!;
-    sessionStorage.setItem('aside', key);
-    document.documentElement.dataset.aside = 'ready';
-    const token = (await channel.text().catch(() => '')).trim();
-    if (signal.aborted) return;
-    stop();
-    if (token && !document.hidden) location.replace('/?entrance=nfc#' + token);
+    try {
+      const channel = await fetch('/__aside', {
+        method: 'POST', headers: { 'X-Aside': key }, credentials: 'omit', redirect: 'error', signal,
+      });
+      if (signal.aborted) return;
+      if (channel.status === 403) return stop();
+      if (!channel.ok) throw Error();
+      key = channel.headers.get('X-Aside')!;
+      sessionStorage.setItem('aside', key);
+      document.documentElement.dataset.aside = 'ready';
+      const token = (await channel.text()).trim();
+      if (signal.aborted) return;
+      stop();
+      if (token && !document.hidden) location.replace('/?entrance=nfc#' + token);
+    } catch {
+      if (signal.aborted) return;
+      stop();
+      document.documentElement.dataset.aside = 'error';
+      console.warn('Aside connection failed.');
+    }
   }
   addEventListener('pageshow', listen);
+  addEventListener('beforeunload', stop);
   addEventListener('pagehide', stop);
   document.addEventListener('visibilitychange', listen);
 }
 
 export function createAsideBridge(tap: () => string) {
   const used = new Set<string>();
-  let launch: string | undefined;
-  let resume: string | undefined;
+  let launch: string | undefined, resume: string | undefined;
   let active: ServerResponse | undefined;
   const plugin: Plugin = {
     name: 'aside-trial',
@@ -55,10 +64,8 @@ export function createAsideBridge(tap: () => string) {
         const key = req.headers['x-aside'];
         if (req.method !== 'POST' || req.socket.remoteAddress !== '127.0.0.1' ||
             req.socket.localAddress !== '127.0.0.1' || authority !== host ||
-            req.headers.origin !== scheme + host || !key || (key !== launch && key !== resume)) {
-          res.writeHead(403).end();
-          return;
-        }
+            req.headers.origin !== scheme + host || !key || (key !== launch && key !== resume))
+          return void res.writeHead(403).end();
         launch = undefined;
         resume ??= randomUUID();
         active?.end();
