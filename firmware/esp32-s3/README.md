@@ -155,13 +155,13 @@ cc -std=c11 -Wall -Wextra -Werror test/video.c -o "$out/video"
 
 1. [장비 담당자 한 명만](../../docs/nfc-checkin-plan.md#7단계-실물-시험과-중단-조건) 대상 보드와 UART 포트 독점, 프린터 원래 설정과 복원 방법을 확인한다. 보드별 첫 쓰기 전에 8MiB 전체 사본 하나를 보관한다. 복구할 수 없으면 쓰지 않는다.
 2. 승인된 앱의 SHA-256과 `flasher_args.json`의 배치를 대조한다. 부트로더·파티션 표·앱을 함께 쓰는 `idf.py flash`는 금지한다. 원래 앱과 데이터, 시험 NVS(`0x210000–0x215fff`)와 시도 기록을 보존한다.
-3. 프린터 USB는 계속 연결해 둔다. `port`에 확인한 UART 포트를 지정하고 `<app>.bin`을 승인된 파일로 바꿔 앱만 기록한다. [esptool 4.14.0](https://docs.espressif.com/projects/esptool/en/release-v4/esp32s3/esptool/basic-commands.html#compression)은 기본으로 압축한다.
+3. 프린터 USB는 계속 연결해 둔다. `port`에 확인한 UART 포트를 지정하고 `<app>.bin`을 승인된 파일로 바꾼다. [두 케이블 시험](../../docs/history/2027-01-01.md#스테이션-상태등과-기록-속도)에서 460800baud 이상에서 오류가 발생해 긴 앱 기록에는 115200baud를 쓴다. 230400baud는 짧은 진단에만 쓴다. 실행 중에는 스테이션 UART0과 Mac을 모두 9600 8N1로 맞춘다. [esptool 4.14.0](https://docs.espressif.com/projects/esptool/en/release-v4/esp32s3/esptool/basic-commands.html#compression)은 기본으로 압축한다. **실제 기록 직전에 사용자에게 알리고** 앱만 기록한다.
 
    ```sh
-   esptool.py --chip esp32s3 -p "$port" -b 460800 --before default_reset --after hard_reset write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x110000 "<app>.bin"
+   esptool.py --chip esp32s3 -p "$port" -b 115200 --before default_reset --after hard_reset write_flash --flash_mode keep --flash_freq keep --flash_size keep 0x110000 "<app>.bin"
    ```
 
-4. [칩이 계산한 MD5 해시 대조](https://github.com/espressif/esptool/blob/v4.14.0/esptool/cmds.py)에서 `Hash of data verified`를 확인한다. [실측](T17.md#스테이션-격리-시험-앱)은 18~19초였다. 해시 불일치나 연결 실패 시 중단한다. 부팅과 NVS를 확인하고 별도 승인 후 사본의 앱 섹터만 복원해 대조한다.
+4. [칩이 계산한 MD5 해시 대조](https://github.com/espressif/esptool/blob/v4.14.0/esptool/cmds.py)에서 `Hash of data verified`를 확인한다. [종전 실측](T17.md#스테이션-격리-시험-앱) 18~19초는 새 속도의 기준으로 쓰지 않는다. 해시 불일치나 연결 실패 시 중단한다. 부팅과 NVS를 확인하고 별도 승인 후 사본의 앱 섹터만 복원해 대조한다.
 5. 스테이션 앱은 기록 후 자동으로 재부팅한다. 포트를 열어도 리셋될 수 있어 기존 연결을 유지한다. 빈 포트에서만 스테이션 앱은 [설정 순서](#설정과-시작-순서)를 따르고 E2P와 E2L은 `idf.py monitor --no-reset`(콘솔 115200bps)으로 로그를 본다. E2P는 작업 ID와 `ZD421 ready`를 확인한다. BOOT를 놓았다 누르면 한 건을 요청하므로 자동으로 누르지 않는다.
 6. 승인된 요청은 `chalkcut_e2p`에 시도를 먼저 저장한다. 전송 전후 여유 힙과 부팅 이후 최소 여유 힙을 기록한다. [`~HS` 응답](https://docs.zebra.com/us/en/printers/software/zpl-pg/c-zpl-zpl-commands/r-zpl-hs.html)은 한 번의 IN에 세 줄의 경계가 모두 있으면 `framed=1`이다. 본문은 남기지 않는다.
 7. 분리, 3초 USB 대기 초과, 기록 공백, 수량·내용 불일치가 있으면 중단한다. 재전송하지 않고 실물과 기록을 대조한다. 다음 후보는 별도 확인 후에만 진행한다. USB 결과나 응답으로 출력 완료나 작업 만료를 판정하지 않는다.
@@ -701,6 +701,19 @@ sh test/boot_tap.sh -fsanitize=address,undefined -fno-sanitize-recover=all
 - [입력 태스크](main/station_trial.c)는 UART 수신을 시작한 뒤 GPIO0을 풀업 입력으로 약 10ms마다 읽는다. 놓음(높음), 누름(낮음), 다시 놓음을 차례로 각각 6회 연속 확인하면 기존 UART0(9,600 baud, 8N1)으로 `CHALKCUT_TAP`과 LF 한 줄을 보낸다. 부팅할 때 누르고 있던 버튼은 먼저 놓아야 한다. 재설정과 함께 누르면 다운로드 모드로 들어갈 수 있다.
 - 수신 측은 LF로 구분한 본문 전체가 `CHALKCUT_TAP`일 때만 한 번 처리한다. 설정 응답과 버튼 신호는 각각 LF까지 [한 번에 전송](https://github.com/espressif/esp-idf/blob/v5.5.7/components/esp_driver_uart/src/uart.c#L1675-L1744)한다. 버튼으로 주소를 만들거나 인쇄를 요청하지 않는다. GPIO 설정이나 태스크 생성이 실패해도 설정 수신과 작업 조회는 계속한다.
 - [호스트 검사](test/boot_tap.c)는 가상 GPIO와 UART로 두 빌드의 입력을 비교한다. 포트 열기, 펌웨어 기록, 버튼 조작과 실물 출력은 별도 승인 후 검증한다.
+
+### 스테이션 상태등
+
+DevKitC-1 v1.1의 [GPIO38 상태등](main/station_light.h)은 앱 초기화를 마치면 흰색으로 한 번 켜진다. 잠시 꺼진 뒤 3초마다 아래 순서로 첫 번째 해당 상태를 표시한다.
+
+| 표시 | 의미 |
+|---|---|
+| 주황 1회 | 프린터 USB 준비를 기다린다. |
+| 파랑 2회 | Wi-Fi 연결이나 IP 주소를 기다린다. |
+| 보라 3회 | 시각 동기화나 서버 응답을 기다린다. 응답이 실패하거나 10초가 지나도 보라색으로 돌아간다. |
+| 초록 빠르게 2회 | 현재 연결에서 빈 대기열을 포함한 정상 응답을 받은 지 10초가 지나지 않았다. |
+
+빨강(오류), 청록(BOOT 태깅 인식), 노랑(출력 시도)과 분홍(정상 출력 후보와 서버 보고 확인)이 차례로 주기 표시보다 우선한다. **분홍이 켜져도 라벨 배출은 직접 확인한다.** 오류로 즉시 재부팅하면 빨강을 못 볼 수 있다. 상태등이 작동하지 않아도 작업을 계속하며 같은 작업은 다시 보내지 않는다.
 
 ### 설정과 시작 순서
 

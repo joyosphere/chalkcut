@@ -11,6 +11,7 @@
 #endif
 
 enum { STARTED = 1, LINK = 2, ADDRESS = 4, SYNCED = 8, READY = STARTED | LINK | ADDRESS | SYNCED };
+enum { MISSING = 16, GENERATION = 32 };
 static atomic_flag attempted = ATOMIC_FLAG_INIT;
 static atomic_uint state;
 static esp_netif_t *sta;
@@ -23,10 +24,19 @@ static esp_err_t live_address(void *arg) {
            info.ip.addr ? ESP_OK : ESP_FAIL;
 }
 
+unsigned station_net_ip(void) {
+    unsigned s = atomic_load(&state);
+    return (s & (ADDRESS | MISSING)) == ADDRESS ? s & ~SYNCED : 0;
+}
+
 bool station_net_ready(void) {
     // A lost-IP event can be delayed. Read the live interface in the TCP/IP task.
-    return atomic_load(&state) == READY && esp_netif_tcpip_exec(live_address, NULL) == ESP_OK &&
-           atomic_load(&state) == READY;
+    unsigned s = atomic_load(&state);
+    if ((s & READY) != READY) return false;
+    bool live = esp_netif_tcpip_exec(live_address, NULL) == ESP_OK;
+    unsigned next = live ? s & ~MISSING : (s | MISSING);
+    if (!live && !(s & MISSING)) next += GENERATION;
+    return atomic_compare_exchange_strong(&state, &s, next) && live;
 }
 
 static void synced(struct timeval *tv) {
@@ -56,11 +66,15 @@ static void event(void *arg, esp_event_base_t base, int32_t id, void *data) {
         if (id == WIFI_EVENT_STA_CONNECTED) atomic_fetch_or(&state, LINK);
         if (id == WIFI_EVENT_STA_DISCONNECTED || id == WIFI_EVENT_STA_STOP) {
             atomic_fetch_and(&state, ~(LINK | ADDRESS));
+            atomic_fetch_add(&state, GENERATION);
             ESP_LOGI("station_net", "offline");
             if (id == WIFI_EVENT_STA_DISCONNECTED) esp_timer_start_once(retry, 5000000);
         }
     } else if (base == IP_EVENT) {
-        if (id == IP_EVENT_STA_LOST_IP) atomic_fetch_and(&state, ~ADDRESS);
+        if (id == IP_EVENT_STA_LOST_IP) {
+            atomic_fetch_and(&state, ~ADDRESS);
+            atomic_fetch_add(&state, GENERATION);
+        }
         if (id == IP_EVENT_STA_GOT_IP && (atomic_load(&state) & LINK)) {
             atomic_fetch_or(&state, ADDRESS);
             esp_timer_stop(clock_retry);

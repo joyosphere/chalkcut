@@ -47,6 +47,7 @@ static StationTransfer write_out(StationDevice *d, const char *bytes, size_t n, 
 static StationTransfer send_label(void *ctx, const StationPayload *p) {
     Attempt *a = ctx;
     *a->entered = true;
+    if (a->device->attempt) a->device->attempt();
     StationTransfer result = write_out(a->device, p->bytes, p->size, 0, a->sample + 3000000);
     a->sent = result == TRANSFER_ACCEPTED;
     return result;

@@ -16,6 +16,7 @@ static bool connected(void) { return station_port.in && station_port.out && !sta
 static bool read_byte(uint8_t *b) { return uart_read_bytes(UART_NUM_0, b, 1, 0) == 1; }
 static void open_host(void);
 #include "station_trial.h"
+#include "station_light.h"
 
 enum { EVENT_COUNT = 64 };
 static void producer(void *arg) {
@@ -51,7 +52,10 @@ static void boot_tap(void *arg) {
         previous = down;
         if (samples < STABLE && ++samples == STABLE) {
             if (!down) {
-                if (state == PRESSED) log_line("CHALKCUT_TAP");
+                if (state == PRESSED) {
+                    light_pulse(&light.tap);
+                    log_line("CHALKCUT_TAP");
+                }
                 state = ARMED;
             } else if (state == ARMED) state = PRESSED;
         }
@@ -90,8 +94,11 @@ static bool start(const char *ssid, const char *password) {
 static CycleResult cycle(const char *host, unsigned short port, bool *entered) {
     extern const char ca[] asm("_binary_station_ca_pem_start");
     static CycleBuffer buffer;
-    return station_adapter_cycle(&station_usb, (StationServer){host, ca, port},
-                                 station_markers, station_marker_count, &buffer, entered);
+    unsigned ip = station_net_ip();
+    CycleResult result = station_adapter_cycle(&station_usb, (StationServer){host, ca, port},
+                                               station_markers, station_marker_count, &buffer, entered);
+    light_result(ip, result);
+    return result;
 }
 
 void app_main(void) {
@@ -104,6 +111,8 @@ void app_main(void) {
         uart_driver_install(UART_NUM_0, 4096, 1024, EVENT_COUNT, &events, 0) != ESP_OK ||
         xTaskCreate(producer, "serial", 3072, NULL, 6, NULL) != pdPASS) return;
 
+    light_start();
+    station_usb.attempt = light_attempt;
 #ifdef STATION_BOOT_TAP
     gpio_config_t boot = {.pin_bit_mask = 1ULL << GPIO_NUM_0, .mode = GPIO_MODE_INPUT,
                           .pull_up_en = GPIO_PULLUP_ENABLE};

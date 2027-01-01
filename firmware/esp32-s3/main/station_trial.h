@@ -3,7 +3,7 @@
 
 static usb_device_handle_t device;
 static uint8_t address;
-static bool printer_ready;
+static atomic_bool printer_ready;
 static StationLoop loop;
 static StationSerial serial;
 static atomic_bool lost;
@@ -42,7 +42,10 @@ static bool enumeration_stuck(void) {
 static void event(const usb_host_client_event_msg_t *msg, void *arg) {
     (void)arg;
     if (msg->event == USB_HOST_CLIENT_EVENT_NEW_DEV) address = msg->new_dev.address;
-    else if (msg->dev_gone.dev_hdl == device) station_port.gone = true;
+    else if (msg->dev_gone.dev_hdl == device) {
+        printer_ready = false;
+        station_port.gone = true;
+    }
 }
 
 // False stops polling. A vanished device can wait for the next NEW_DEV.

@@ -70,10 +70,13 @@ typedef struct { int num_devices; } usb_host_lib_info_t;
 #define usb_host_lib_info(p) ((p)->num_devices = devices, ESP_OK)
 #include "station_trial.h"
 
+static unsigned flashes;
+static void flash(void) { flashes++; }
 static int usb_host_transfer_submit(usb_transfer_t *t) {
     if (t == &in) { assert(!rx); rx = t; return ESP_OK; }
     if (t->num_bytes == 3 && !memcmp(t->data_buffer, "~HS", 3)) { queries++; bytes = answer; }
     else {
+        if (!strcmp(scenario, "clean") || !strcmp(scenario, "refused")) assert(flashes == 1);
         if (!strcmp(scenario, "refused")) return -1;
         printed += t->num_bytes;
         snprintf(hv, sizeof hv, "JOB[%s]\r\n", id);
@@ -160,6 +163,7 @@ static void reboot(void) {
 int main(int argc, char **argv) {
     assert(argc == 2);
     scenario = argv[1];
+    station_usb.attempt = flash;
     reboot();
     if (!strcmp(scenario, "gone_before_open") || !strcmp(scenario, "missing_before_open") ||
         !strcmp(scenario, "gone_at_claim") || !strcmp(scenario, "invalid_open")) {
@@ -250,10 +254,15 @@ int main(int argc, char **argv) {
     if (!strcmp(scenario, "unknown")) check_verdict("unknown");
     if (!strcmp(scenario, "duplicate")) {
         reboot(); tick();
+        assert(flashes == 1);
         assert(cycles == 2 && reports == 1 && printed == STATION_LABEL_SIZE && restarts == 1);
         return 0;
     }
-    if (!strcmp(scenario, "disconnect")) { station_port.gone = true; tick(); }
+    if (!strcmp(scenario, "disconnect")) {
+        event(&(usb_host_client_event_msg_t){.dev_gone.dev_hdl = device}, NULL);
+        assert(station_port.gone && !printer_ready);
+        tick();
+    }
     if (!strcmp(scenario, "unknown") || !strcmp(scenario, "refused") || !strcmp(scenario, "disconnect")) {
         assert(restarts == 1 && reports == 1 && cycles == 1);
         unsigned before = printed;

@@ -4,7 +4,7 @@ if(app STREQUAL "chalkcut_station")
         "station_loop.c" "station_usb.c" "station_adapter.c" "station_net.c" "station_cycle.c"
         "station_provision.c" "station_token.c" "station_attempt.c" "station_dispatch.c" "station_client.c"
         "station_job.c" "station_label.c" "station_observation.c" "station_raster.c" "station_reply.c"
-        PRIV_REQUIRES usb nvs_flash esp-tls http_parser esp_driver_uart esp_driver_gpio esp_timer esp_wifi esp_event esp_netif)
+        PRIV_REQUIRES usb nvs_flash esp-tls http_parser esp_driver_uart esp_driver_gpio esp_driver_rmt esp_timer esp_wifi esp_event esp_netif)
     if(STATION_BOOT_TAP)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE STATION_BOOT_TAP)
     endif()
