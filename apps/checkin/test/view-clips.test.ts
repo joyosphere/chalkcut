@@ -809,3 +809,4 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
 await import('./label-screen.test.ts')
 await import('./print-guidance.test.ts')
 await import('./nfc-retap.test.ts')
+await import('./print-transition.test.ts')

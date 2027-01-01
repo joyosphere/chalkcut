@@ -18,11 +18,11 @@ export async function openTap(root: HTMLElement) {
       <p class={css.copy}>Hold your unlocked phone near the station’s NFC mark.</p>
     </main>, root)
   }
-  function observe(path: string) {
+  function observe(path: string, startedAt?: number) {
     mountPrintGuidance(root, path, state => {
       if (state === 'printed') history.replaceState({ path, printed: true }, '', receipt)
       else invalid()
-    }, () => history.state?.printed === true)
+    }, () => history.state?.printed === true, startedAt)
   }
   if (signingOut()) return invalid()
   if (location.search === '?entrance=print') {
@@ -38,6 +38,7 @@ export async function openTap(root: HTMLElement) {
     top !== window || document.hidden || Reflect.get(document, 'prerendering')) return invalid()
 
   render(<Guidance />, root)
+  const startedAt = performance.now()
   const request = new AbortController()
   const tabs = new BroadcastChannel('chalkcut-sign-out')
   const uncertain = () => {
@@ -62,5 +63,5 @@ export async function openTap(root: HTMLElement) {
   const path = response?.headers.get('Location')
   if (!response || ![200, 201].includes(response.status) || !path || !issued.test(path)) return render(<Guidance help />, root)
   history.replaceState({ path }, '', receipt)
-  observe(path)
+  observe(path, startedAt)
 }
