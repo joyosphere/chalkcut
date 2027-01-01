@@ -58,7 +58,7 @@
 
 - `cookie_hash`는 일회용 쿠키 값의 SHA-256 다이제스트를 소문자 16진수 64자리로 표현한 기본 키다. 서버가 해시를 계산하고 DB는 형식과 중복을 검사한다.
 - `state`, `nonce`, `verifier`는 콜백 대조, ID 토큰 검증, PKCE 코드 교환에 각각 사용한다. 빈 문자열과 공백뿐인 값은 거부한다.
-- [현재 서버](../../apps/api/login-destination.ts)는 `next`가 없으면 `checkin`, `next=clips`이면 `clips`, `next=home`이면 `home`을 `destination`에 저장한다. 브라우저가 보낸 주소는 저장하지 않는다. [0014](migrations/0014_login_destinations.sql)에서 DB가 허용하는 값을 늘렸다.
+- [현재 서버](../../apps/api/login-destination.ts)는 `next`가 없으면 `checkin`, 값이 `clips`, `home`, `poster`, `onsite` 중 하나면 그 값을 `destination`에 저장한다. 브라우저가 보낸 주소는 저장하지 않는다. [0014](migrations/0014_login_destinations.sql)에서 DB가 허용하는 값을 늘렸다.
 - `expires_at`은 시간대를 포함한 유한한 만료 시각이다. 여섯 열 모두 필수이며 쿠키 원문, 회원 정보, 인가 코드, 토큰, 클라이언트 비밀 값은 저장하지 않는다.
 
 서버는 5분 기한과 전체 256건 한도를 확인하고, 쿠키와 state가 모두 일치하는 유효한 행만 한 번 꺼내 삭제한다. 인증을 마친 세션의 만료 기한은 별도로 계산한다.
@@ -147,5 +147,5 @@
 
 [0014 SQL](migrations/0014_login_destinations.sql)은 `login_attempts.destination`의 검사 제약만 교체한다. 기존 `checkin`과 `clips`에 홈(`home`), 포스터(`poster`), 현장(`onsite`)을 추가한다. 다섯 값과 정확히 일치해야 하며 대소문자나 공백이 다르거나 URL이면 거부한다.
 
-- 기존 행과 5분 만료, 한 번만 소비하는 동작은 그대로 유지한다. 현재 서버는 체크인, 영상함, 홈을 처리한다. 포스터와 현장은 아직 지원하지 않는다. 새 목적지는 모든 콜백 서버가 해당 값을 처리할 수 있을 때부터 기록해야 한다.
+- 기존 행과 5분 만료, 한 번만 소비하는 동작은 그대로 유지한다. 현재 서버는 다섯 목적지를 모두 처리한다. 새 목적지는 모든 콜백 서버가 해당 값을 처리할 수 있을 때부터 기록해야 한다.
 - Drizzle이 생성한 SQL에 [잠금 획득 시도마다 5초 제한](#이전-서버가-동작하는-동안의-잠금)을 추가했다. 기존 행을 검사하는 동안 `ACCESS EXCLUSIVE` 잠금으로 로그인 요청이 지연될 수 있다. 잠금 대기가 한도를 넘으면 이관을 롤백한다(`55P03`). 잠금이 풀린 뒤 [격리 DB 검사](test/login-attempts.ts)처럼 다시 적용한다.

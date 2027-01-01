@@ -3,17 +3,21 @@ import { useLayoutEffect, useState } from 'preact/hooks'
 import * as css from './home.css'
 import * as tap from './tap.css'
 
-function SignIn({ start, next }: { start: string; next: 'home' | 'poster' }) {
+export type MemberDestination = 'home' | 'poster' | 'onsite'
+
+function SignIn({ start, next }: { start: string; next: MemberDestination }) {
+  const onsite = next === 'onsite'
+  const layout = onsite ? tap : css
   const error = new URLSearchParams(location.search).get('error')
   const canceled = error === 'access_denied'
   const failed = error === 'login_failed'
   return <>
-    <div class={css.photo} />
-    <h1 class={css.title} tabIndex={-1}>Watch your climbs.</h1>
-    <p class={css.copy}>ChalkCut records your climbs so you can watch them at home.</p>
-    {(canceled || failed) && <p class={css.alert} role="alert">{canceled ? 'Sign-in canceled.' : 'We couldn’t sign you in.'}</p>}
-    <form id="home-login" action={start}><input type="hidden" name="next" value={next} /></form>
-    <button class={css.google} form="home-login" type="submit"><img width="23" height="23" src="/checkin/google.svg" alt="" />
+    <div class={layout.photo} />
+    <h1 class={layout.title} tabIndex={-1}>{onsite ? 'Sign in to check in.' : 'Watch your climbs.'}</h1>
+    <p class={layout.copy}>{onsite ? 'Already signed in elsewhere? Sign in here too.' : 'ChalkCut records your climbs so you can watch them at home.'}</p>
+    {(canceled || failed) && <p class={layout.alert} role="alert">{canceled ? 'Sign-in canceled.' : 'We couldn’t sign you in.'}</p>}
+    <form hidden id="home-login" action={start}><input type="hidden" name="next" value={next} /></form>
+    <button class={onsite ? css.stationGoogle : css.google} form="home-login" type="submit"><img width="23" height="23" src="/checkin/google.svg" alt="" />
       {canceled ? 'Continue with Google' : failed ? 'Try again with Google' : 'Sign in with Google'}</button>
   </>
 }
@@ -22,8 +26,8 @@ function ViewClips() {
   return <a class={css.clips} href="/clips">View clips</a>
 }
 
-export function Home({ authStart, masked, next = 'home' }: { authStart?: string; masked?: boolean; next?: 'home' | 'poster' }) {
-  if (!masked && !authStart && next === 'poster') return <FirstTap />
+export function Home({ authStart, masked, next = 'home' }: { authStart?: string; masked?: boolean; next?: MemberDestination }) {
+  if (!masked && (next === 'onsite' || (next === 'poster' && !authStart))) return <Station authStart={authStart} next={next} />
   return <main class={css.screen}>
     <header class={css.header}><img class={css.logo} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" /></header>
     {masked ? <ViewClips /> : authStart ? <SignIn start={authStart} next={next} /> : <Welcome />}
@@ -33,11 +37,11 @@ export function Home({ authStart, masked, next = 'home' }: { authStart?: string;
 type Visit = { lastGym: string | null; previews: { id: string; status: 'ready' | 'preparing' }[] }
 const hold = new URL('../../../../docs/design-audit/nfc-prototype/hold.svg', import.meta.url).href
 
-function FirstTap() {
+function Station({ authStart, next }: { authStart?: string; next: 'onsite' | 'poster' }) {
   return <main class={tap.main}>
     <header class={tap.header}><img class={tap.logo} src="/checkin/chalkcut-wordmark.svg" alt="ChalkCut" />The Climb Seongsu</header>
-    <section class={tap.content}>
-      <h1 class={tap.title}>Tap here.</h1>
+    <section class={tap.content}>{authStart ? <SignIn start={authStart} next={next} /> : <>
+      <h1 class={tap.title}>{next === 'onsite' ? 'Tap again.' : 'Tap here.'}</h1>
       <div class={tap.station} role="img" aria-label="Unlocked phone next to the station’s NFC mark">
         <img class={tap.hold} src={hold} alt="" />
         <svg class={tap.phone} viewBox="0 0 100 160" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
@@ -47,7 +51,7 @@ function FirstTap() {
       </div>
       <p class={tap.copy}>Hold your unlocked phone near the station’s NFC mark.</p>
       <p class={`${tap.copy} ${tap.note}`}>If a notification appears, open it.</p>
-    </section>
+    </>}</section>
   </main>
 }
 

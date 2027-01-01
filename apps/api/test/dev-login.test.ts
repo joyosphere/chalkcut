@@ -121,25 +121,27 @@ test('a dev sign-in from home keeps home through the picker and issues a session
   assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
 });
 
-test('poster dev sign-in returns two distinct members without issuing or printing', async () => {
-  const start = await fetch(`${base}${auth}/google?next=poster`, { redirect: 'manual' });
-  assert.equal(start.headers.get('location'), `${auth}/dev?next=poster`);
-  const picker = await fetch(`${base}${auth}/dev?next=poster`);
-  assert.match(await picker.text(), /href="\?next=poster&amp;member=a"[\s\S]*href="\?next=poster&amp;member=b"/);
-  for (const member of ['a', 'b']) {
-    const cookie = await session(member, 'next=poster&', '/?entrance=poster');
-    assert.equal((await fetch(base + '/api/session', { headers: { cookie } })).status, 204);
-  }
-  assert.deepEqual((await members()).map(row => row.subject), ['member-a', 'member-b']);
-  assert.equal((await db.query('SELECT DISTINCT user_id FROM sessions')).rowCount, 2);
-  assert.equal((await db.query('SELECT FROM sticker_issuances')).rowCount, 0);
-  assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
-});
+for (const [next, entrance] of [['poster', '/?entrance=poster'], ['onsite', '/?entrance=station']]) {
+  test(`${next} dev sign-in returns two distinct members without issuing or printing`, async () => {
+    const start = await fetch(`${base}${auth}/google?next=${next}`, { redirect: 'manual' });
+    assert.equal(start.headers.get('location'), `${auth}/dev?next=${next}`);
+    const picker = await fetch(`${base}${auth}/dev?next=${next}`);
+    assert.match(await picker.text(), new RegExp(String.raw`href="\?next=${next}&amp;member=a"[\s\S]*href="\?next=${next}&amp;member=b"`));
+    for (const member of ['a', 'b']) {
+      const cookie = await session(member, 'next=' + next + '&', entrance);
+      assert.equal((await fetch(base + '/api/session', { headers: { cookie } })).status, 204);
+    }
+    assert.deepEqual((await members()).map(row => row.subject), ['member-a', 'member-b']);
+    assert.equal((await db.query('SELECT DISTINCT user_id FROM sessions')).rowCount, 2);
+    assert.equal((await db.query('SELECT FROM sticker_issuances')).rowCount, 0);
+    assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
+  });
+}
 
 test('a dev sign-in naming any other destination is refused without a session', async () => {
   const queries = ['https://evil.example', '//evil.example', '/admin', 'sticker', ''].map(next => `next=${encodeURIComponent(next)}`);
   for (const query of [...queries, 'next=clips&next=clips', 'next=home&next=home', 'next=poster&next=poster',
-    'next=poster&next=home', 'next=/poster', 'next=onsite']) {
+    'next=poster&next=home', 'next=/poster', 'next=onsite&next=onsite', 'next=onsite&next=poster', 'next=station', 'next=constructor']) {
     for (const url of [`${auth}/google?${query}`, `${auth}/dev?${query}&member=a`]) {
       const res = await fetch(base + url, { redirect: 'manual' });
       assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie()], [400, null, []], url);

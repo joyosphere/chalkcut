@@ -321,6 +321,7 @@ for (const [name, from, done, cancelled] of [
   ['checkin', '', page + '/sticker', page], ['clips', '?next=clips', '/clips', '/clips'],
   ['home', '?next=home', '/', '/'],
   ['poster', '?next=poster', '/?entrance=poster', '/?entrance=poster'],
+  ['onsite', '?next=onsite', '/?entrance=station', '/?entrance=station'],
 ]) {
   for (const cancel of [false, true]) {
     test(`B2c: ${name} ${cancel ? 'cancel' : 'success'} after the starting server shuts down`, async t => {
@@ -444,24 +445,34 @@ test('a home callback with the wrong browser or at five minutes cannot redirect 
   assert.equal((await db.query('SELECT FROM sessions')).rowCount, 0);
 });
 
-test('poster authentication failure keeps only the destination for a fresh attempt', async () => {
-  const attempt = await begin(base, true, '?next=poster');
-  attempt.path = attempt.path.replace('access_denied', 'server_error') + '&next=clips&error_description=private';
-  const failed = await finish(base, attempt);
-  assert.equal(failed.status, 302);
-  assert.equal(failed.headers.get('location'), '/?entrance=poster&error=login_failed');
-  assert.equal(failed.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(failed.headers.getSetCookie(), ['__Host-checkin-login=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0']);
-  assert.equal((await finish(base, attempt)).status, 400);
-  assert.equal((await db.query('SELECT FROM sessions')).rowCount, 0);
-  assert.equal(await check(await login('?next=poster', '/?entrance=poster')), 204);
-  assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
-  assert.equal((await db.query('SELECT FROM sticker_issuances')).rowCount, 0);
-});
+for (const [next, entrance] of [['poster', '/?entrance=poster'], ['onsite', '/?entrance=station']]) {
+  test(`${next} authentication failure keeps only the destination for a fresh attempt`, async () => {
+    const attempt = await begin(base, true, '?next=' + next);
+    attempt.path = attempt.path.replace('access_denied', 'server_error') + '&next=clips&error_description=private';
+    const failed = await finish(base, attempt);
+    assert.equal(failed.status, 302);
+    assert.equal(failed.headers.get('location'), entrance + '&error=login_failed');
+    assert.equal(failed.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(failed.headers.getSetCookie(), ['__Host-checkin-login=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0']);
+    assert.equal((await finish(base, attempt)).status, 400);
+    assert.equal((await db.query('SELECT FROM sessions')).rowCount, 0);
+    assert.equal(await check(await login('?next=' + next, entrance)), 204);
+    assert.equal((await db.query('SELECT FROM print_jobs')).rowCount, 0);
+    assert.equal((await db.query('SELECT FROM sticker_issuances')).rowCount, 0);
+  });
+}
 
-test('a home callback with an unsupported stored destination stops before exchange', async () => {
+test('a home callback with an unsupported stored destination stops before exchange', async t => {
   const attempt = await begin(base, false, '?next=home');
-  await db.query("UPDATE login_attempts SET destination = 'onsite'");
+  // Simulate a newer database accepting a destination unknown to this server.
+  const { rows } = await db.query(`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+    WHERE conrelid = 'login_attempts'::regclass AND conname = 'login_attempts_destination_check'`);
+  await db.query('ALTER TABLE login_attempts DROP CONSTRAINT login_attempts_destination_check');
+  t.after(async () => {
+    await db.query('DELETE FROM login_attempts');
+    await db.query('ALTER TABLE login_attempts ADD CONSTRAINT login_attempts_destination_check ' + rows[0].definition);
+  });
+  await db.query("UPDATE login_attempts SET destination = 'constructor'");
   const res = await finish(base, attempt);
   assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie().length], [400, null, 0]);
   assert.deepEqual(pendingAtExchange, []);
@@ -500,7 +511,7 @@ test('canceling a library login returns to /clips without a session and allows a
 test('a start that names any other destination is refused before a login attempt', async () => {
   for (const next of ['?next=https://evil.example', '?next=//evil.example', '?next=/admin', '?next=sticker', '?next=', '?next=clips&next=clips',
     '?next=home&next=clips', '?next=home&next=home', '?next=poster&next=poster', '?next=poster&next=home',
-    '?next=/poster', '?next=onsite', '?next=/', '?next=constructor']) {
+    '?next=onsite&next=onsite', '?next=onsite&next=poster', '?next=/poster', '?next=station', '?next=/', '?next=constructor']) {
     const res = await fetch(base + route + next, { redirect: 'manual' });
     assert.equal(await res.text(), '');
     assert.deepEqual([res.status, res.headers.get('location'), res.headers.getSetCookie(), res.headers.get('cache-control')],
