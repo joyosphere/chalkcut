@@ -1386,8 +1386,8 @@ async function memberQueue(t: TestContext, dictionaryVersion = 'trial-6x6', patt
   const secret = token(), printer = await trialPrinter();
   const trial = await stationTrial(t, 15000, printer);
   Object.assign(trial.nfcTrial, { dictionaryVersion, markers: patterns });
-  const { server, report } = stationQueue({ db, station: printer.stationId, printer, tokenHash: digest(secret),
-    tls: trialTls, report: trial.report });
+  const { server, report, line, disconnect } = stationQueue({ db, station: printer.stationId, printer,
+    tokenHash: digest(secret), tls: trialTls, report: trial.report });
   const { send } = await listen(t, server, secret);
   async function enqueue(subject: string, markerBits = markers[0]) {
     const email = subject + '@example.invalid';
@@ -1404,8 +1404,130 @@ async function memberQueue(t: TestContext, dictionaryVersion = 'trial-6x6', patt
     const read = async () => (await fetch(new URL(path, trial.url), { headers: { cookie } })).json();
     return { job: { jobId: path.slice(guidance.length), memberKey: subject, markerBits, dictionaryVersion }, read, email };
   }
-  return { enqueue, send, report, receive: () => send('/trial/claim') };
+  return { enqueue, send, report, line, disconnect, receive: () => send('/trial/claim') };
 }
+
+const candidate = (id: string) => 'candidate id=' + id + ' recorded=1 entered=1';
+
+test('Station result: only complete matching lines finish both members in order', async t => {
+  const { enqueue, receive, send, line } = await memberQueue(t);
+  const a = await enqueue('member-a'), b = await enqueue('member-b', markers[1]);
+  await line(candidate(a.job.jobId));
+  for (const { job, read, email } of [a, b]) {
+    assert.deepEqual(JSON.parse((await receive()).text), job);
+    const result = candidate(job.jobId);
+    assert.equal((await send('/trial/attempt/' + job.jobId)).status, 204);
+    for (const bad of ['CHALKCUT_TAP', ' ' + result, result + '\r', result + '\n' + result,
+      result.slice(0, -1), result.slice(-1), result.replace('entered=1', 'entered=0'), result.replaceAll('=1', '=0'),
+      result.replace('recorded=1', 'recorded=2'), candidate(randomUUIDv7()),
+      'unknown id=' + job.jobId + ' recorded=1 entered=0']) {
+      await line(bad);
+    }
+    now += 19_999;
+    assert.ok(isDeepStrictEqual(await read(), { status: 'pending' }));
+    await line(result);
+    assert.ok(isDeepStrictEqual(await read(), { status: 'printed', email }));
+    await line(result);
+    await line('unknown id=' + job.jobId + ' recorded=1 entered=1');
+    assert.ok(isDeepStrictEqual(await read(), { status: 'printed', email }));
+  }
+  assert.equal((await receive()).status, 204);
+  await ledger(2, 2, 2);
+});
+
+test('Station result: losing the attempt acknowledgement does not change the device verdict', async t => {
+  const { enqueue, receive, line } = await memberQueue(t);
+  const { job, read, email } = await enqueue('member-a');
+  assert.equal((await receive()).status, 200);
+  await line(candidate(job.jobId).replace('recorded=1', 'recorded=0'));
+  assert.ok(isDeepStrictEqual(await read(), { status: 'printed', email }));
+});
+
+for (const [outcome, flags, status] of [
+  ['not sent', 'recorded=0 entered=0', 'unsent'],
+  ['not sent', 'recorded=1 entered=1', 'unsent'],
+  ['unknown', 'recorded=0 entered=1', 'unknown'],
+]) {
+  test('Station result: ' + outcome + ' ' + flags + ' stays final', async t => {
+    const { enqueue, receive, line } = await memberQueue(t);
+    const { job, read } = await enqueue('member-a');
+    assert.equal((await receive()).status, 200);
+    await line(outcome + ' id=' + job.jobId + ' ' + flags);
+    assert.deepEqual(await read(), { status });
+    await line(candidate(job.jobId));
+    assert.deepEqual(await read(), { status });
+    assert.equal((await receive()).status, 204);
+  });
+}
+
+for (const reason of ['poll at 20s', 'report at 20s', 'disconnect', 'next claim']) {
+  test('Station result: close a missing result on ' + reason, async t => {
+    const { enqueue, receive, line, disconnect } = await memberQueue(t);
+    const a = await enqueue('member-a'), b = await enqueue('member-b', markers[1]);
+    assert.equal((await receive()).status, 200);
+    await line(candidate(b.job.jobId));
+    if (reason === 'next claim') assert.equal((await receive()).status, 200);
+    else if (reason === 'disconnect') await disconnect();
+    else now += 20_000;
+    if (reason === 'report at 20s') await line(candidate(a.job.jobId));
+    assert.deepEqual(await a.read(), { status: 'unknown' });
+    await line(candidate(a.job.jobId));
+    assert.deepEqual(await a.read(), { status: 'unknown' });
+    assert.ok(isDeepStrictEqual(await b.read(), { status: 'pending' }));
+    if (reason !== 'next claim') assert.equal((await receive()).status, 200);
+    await line(candidate(b.job.jobId));
+    assert.ok(isDeepStrictEqual(await b.read(), { status: 'printed', email: b.email }));
+    assert.equal((await receive()).status, 204);
+    await ledger(2, 2, 2);
+  });
+}
+
+test('Station result: a rejected label cannot receive a candidate', async t => {
+  const { enqueue, receive, line } = await memberQueue(t, 'v1');
+  const { job, read } = await enqueue('member-a');
+  assert.equal((await receive()).status, 403);
+  await line(candidate(job.jobId));
+  assert.deepEqual(await read(), { status: 'unknown' });
+});
+
+test('Station result: disconnect during the claim check prevents late completion', async t => {
+  const { enqueue, receive, line, disconnect } = await memberQueue(t);
+  const { job, read } = await enqueue('member-a');
+  assert.equal((await receive()).status, 200);
+  const checking = line(candidate(job.jobId));
+  disconnect();
+  await checking;
+  assert.ok(isDeepStrictEqual(await read(), { status: 'unknown' }));
+});
+
+test('Station result: a changed station binding cannot finish the job', async t => {
+  const { enqueue, receive, line } = await memberQueue(t);
+  const { job, read } = await enqueue('member-a');
+  assert.equal((await receive()).status, 200);
+  await db.query('UPDATE station_trial.claims SET station_id = uuidv7()');
+  await line(candidate(job.jobId));
+  assert.ok(isDeepStrictEqual(await read(), { status: 'pending' }));
+  now += 20_000;
+  assert.deepEqual(await read(), { status: 'unknown' });
+});
+
+test('Station result: disconnect while claiming rejects the delayed label and its verdict', async t => {
+  const { enqueue, receive, line, disconnect } = await memberQueue(t);
+  const a = await enqueue('member-a'), b = await enqueue('member-b', markers[1]);
+  const [pending] = await overlap('LOCK TABLE station_trial.claims IN SHARE MODE',
+    () => [receive()], async () => { disconnect(); });
+  const response = await pending;
+  const before = await a.read();
+  await line(candidate(a.job.jobId));
+  const after = await a.read();
+  assert.deepEqual(before, { status: 'unknown' });
+  assert.ok(isDeepStrictEqual(after, { status: 'unknown' }));
+  assert.deepEqual([response.status, response.text.length], [403, 0]);
+  assert.deepEqual(JSON.parse((await receive()).text), b.job);
+  await line(candidate(b.job.jobId));
+  assert.ok(isDeepStrictEqual(await b.read(), { status: 'printed', email: b.email }));
+  assert.equal((await receive()).status, 204);
+});
 
 test('Member queue: only the bound station receives both member labels in issue order', async t => {
   const { enqueue, send, receive } = await memberQueue(t);

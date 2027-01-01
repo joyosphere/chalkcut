@@ -306,7 +306,10 @@ node_modules/.bin/tsc -p apps/api && cat "$hash_file" - | node apps/api/.build/t
 [격리 시험 전용 함수](test/support/station-queue.ts) `stationQueue({ db, station, printer, tokenHash, tls, report })`에 회원 발급에 쓰는 풀, 스테이션 ID, 암장·프린터 ID 쌍과 `simulation.connect`로 받은 보고 함수를 그대로 넘긴다. 인증에는 시험 토큰 해시와 임시 TLS 설정을 쓴다. 호출자가 반환값의 `server`를 격리망에서 열고 닫는다. 별도 작업을 만들지 않는다.
 
 - [HTTPS 인수 응답](#e3h--격리-스테이션-https)에 이 연결에서만 `memberKey`를 추가한다. 발급 시 보관한 합성 주소가 `member-a@example.invalid` 또는 `member-b@example.invalid`일 때만 각각 `member-a`, `member-b`를 보낸다. [펌웨어](../../firmware/esp32-s3/README.md#76mm-합성-라벨-조립)와 같은 `trial-6x6` 사전과 36비트 무늬 목록을 준비한다. 인수 후 주소·사전·비트 형식이 맞지 않으면 빈 403으로 거부하고 같은 작업을 다시 전달하지 않는다.
-- 시도 보고만으로는 완료되지 않는다. 같은 프로세스에서 반환받은 `report(jobId, event)`로 [회원별 출력 안내](#격리-스테이션의-회원별-출력-안내)의 전송 시작과 관측 결과를 전달한다. 장비의 결과를 읽는 연결은 별도로 준비한다. [격리 시험](test/login-session.test.ts)의 `Member queue` 항목은 회원 두 명의 발급 순서, 인증 거부, 동시 인수와 결과 대조를 확인한다.
+- 가상 스테이션에서는 `report(jobId, event)`로 [전송 시작과 관측 결과](#격리-스테이션의-회원별-출력-안내)를 전달한다. 장치와 연결할 때는 전송 시작 시각을 추정하지 않는다. 직렬 입력 담당자는 LF까지 받은 줄에서 LF만 떼고 수신 순서대로 `await queue.line(text)`를 호출한다. 오류나 연결 종료 시 미완성 줄을 버리고 `queue.disconnect()`를 호출한다. 원문은 기록하지 않는다. `CHALKCUT_TAP`은 [태깅 연결](test/support/aside-bridge.ts)에서만 처리한다.
+- [장치 판정](../../firmware/esp32-s3/main/station_loop.c)과 현재 인수한 작업 ID가 일치할 때만 `candidate`를 `printed`, `not sent`를 `unsent`, `unknown`을 `unknown`으로 반영한다. `recorded`는 시도 보고의 응답 여부라서 판정을 바꾸지 않는다. 전송 함수에 진입하지 않은 정상 후보나 형식이 다른 줄은 무시한다. 시험용 완료는 실물 수령을 보장하지 않는다.
+- 장치는 USB 전송 시작 후 10초 안에 판정한다. 서버는 인수 후 20초가 되면 조회나 보고에서 미결 작업을 `unknown`으로 닫는다. 그 전에 다음 작업을 인수하거나 연결이 끊겨도 즉시 닫는다. 20초는 통신 지연을 고려한 시험용 유실 기준이다. [격리 시험](test/login-session.test.ts)의 `Station result` 항목은 두 회원의 순서, 중복·지연·유실과 자동 재전송 방지를 확인한다.
+- 인수 요청의 DB 응답을 기다리는 중 직렬 연결이 종료되면 뒤늦게 인수된 작업도 `unknown`으로 닫고 빈 403을 보낸다. 해당 라벨은 전달하지 않고 다음 인수 요청에서 다음 작업을 받는다.
 
 ## 두 회원의 가상 스테이션 회귀 검사
 

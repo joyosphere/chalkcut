@@ -6,8 +6,35 @@ type Job = { userId: string; email?: string; started?: number; result?: Result }
 
 export function printSimulation(db: Pool, now: () => Date, station: string, printer: TrialPrinter) {
   const jobs = new Map<string, Job>();
+  let active: { jobId: string; at: number } | undefined;
+  let connection = 0;
+  function close(jobId = active?.jobId) {
+    if (!jobId) return;
+    const job = jobs.get(jobId);
+    if (job) job.result ??= { jobId, status: 'unknown' };
+    if (active?.jobId === jobId) active = undefined;
+  }
+  function disconnect() {
+    connection++;
+    close();
+  }
+  function beginClaim() {
+    const startedOn = connection;
+    return (jobId: string) => {
+      // A late DB response belongs to the old connection, not the current job.
+      if (startedOn !== connection) {
+        close(jobId);
+        return false;
+      }
+      close();
+      active = { jobId, at: +now() };
+      return true;
+    };
+  }
   function readPrint(jobId: string, at = +now()) {
     const job = jobs.get(jobId);
+    // The device times USB itself. The longer claim window only bounds a missing report.
+    if (active?.jobId === jobId && at - active.at >= 20_000) close();
     if (job && !job.result && job.started !== undefined && at - job.started >= 10_000) {
       job.result = { jobId, status: 'unknown' };
     }
@@ -15,7 +42,7 @@ export function printSimulation(db: Pool, now: () => Date, station: string, prin
   }
   async function report(jobId: string, event: TrialEvent) {
     const job = jobs.get(jobId);
-    if (!job) return;
+    if (!job || (typeof event === 'object' && 'device' in event && active?.jobId !== jobId)) return;
     const claim = await db.query(`SELECT FROM station_trial.claims c
       JOIN station_trial.queue q USING (job_id, printer_id)
       JOIN station_trial.printers p USING (printer_id, gym_id)
@@ -28,7 +55,10 @@ export function printSimulation(db: Pool, now: () => Date, station: string, prin
     // Recheck after the last await so simultaneous reports cannot replace a decision.
     const at = +now();
     if (!claim.rowCount || readPrint(jobId, at)) return;
-    if (job.started === undefined) {
+    if (typeof event === 'object' && 'device' in event) {
+      job.result = event.device === 'candidate' ? { jobId, status: 'printed', completedAt: at }
+        : { jobId, status: event.device };
+    } else if (job.started === undefined) {
       if (event === 'start') job.started = at;
       if (event === 'unsent') job.result = { jobId, status: event };
     } else if (event === 'unknown') job.result = { jobId, status: event };
@@ -45,7 +75,7 @@ export function printSimulation(db: Pool, now: () => Date, station: string, prin
     if (email === 'member-b@example.invalid') return 'member-b';
   };
   return {
-    report: Object.assign(report, { memberKey }),
+    report: Object.assign(report, { memberKey, beginClaim, disconnect }),
     bind(jobId: string, userId: string, email?: string) {
       jobs.set(jobId, { userId, email: email && /^[^\s@]+@example\.invalid$/.test(email) ? email : undefined });
       return () => jobs.delete(jobId);

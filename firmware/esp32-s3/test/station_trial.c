@@ -102,10 +102,20 @@ static int usb_host_client_handle_events(int c, int ticks) {
 }
 static bool yes(void) { return true; }
 static bool start(const char *s, const char *p) { return s && p; }
+static char verdict[128];
 static void log_line(const char *line) {
     assert(*line);
+    if (strstr(line, " id=")) {
+        assert(strlen(line) < sizeof verdict);
+        strcpy(verdict, line);
+    }
     waits += !strcmp(line, "waiting for printer");
     ready += !strcmp(line, "printer ready");
+}
+static void check_verdict(const char *outcome) {
+    char expected[128];
+    snprintf(expected, sizeof expected, "%s id=%s recorded=1 entered=1", outcome, id);
+    assert(!strcmp(verdict, expected));
 }
 static const char *fail(char *line, size_t n) { assert(n && *line); return "storage failed"; }
 static const StationMarker marker = {"trial", "001101100111110100001010011101101000"};
@@ -232,7 +242,12 @@ int main(int argc, char **argv) {
         !strcmp(scenario, "pending") || !strcmp(scenario, "late")) {
         assert(restarts == 1 && !cycles); reboot(); tick();
     }
-    if (!strcmp(scenario, "clean")) assert(ready == 1 && printed == STATION_LABEL_SIZE && queries == 2);
+    if (!strcmp(scenario, "clean")) {
+        assert(ready == 1 && printed == STATION_LABEL_SIZE && queries == 2);
+        check_verdict("candidate");
+    }
+    if (!strcmp(scenario, "refused")) check_verdict("not sent");
+    if (!strcmp(scenario, "unknown")) check_verdict("unknown");
     if (!strcmp(scenario, "duplicate")) {
         reboot(); tick();
         assert(cycles == 2 && reports == 1 && printed == STATION_LABEL_SIZE && restarts == 1);
