@@ -78,7 +78,7 @@
 | H03 | 회원 · 계정 메뉴 | **Sign out**으로 현재 기기만 종료하고 H01로 간다. |
 | P01 | 누구나 · 입구 포스터 | 고정 사진과 NFC 안내가 중심이다. 보조 QR은 사전 로그인·영상함 전용이다. 버튼이나 모드 전환은 없다. |
 | K01 | 현장 · 실물 표식 | **Unlock your phone. Tap here.** 휴대폰을 댈 위치를 표시한다. |
-| C01 | 태깅 후 인증 필요 | **The Climb Seongsu** / **Sign in to check in.** 아래에 “Already signed in elsewhere? Sign in here too.”와 **Sign in with Google** 버튼을 둔다. 취소와 인증 실패에 따라 F2.2의 재시도 문구를 구분한다. |
+| C01 | 태깅 후 인증 필요 | 라임색 첫 화면에 휴대폰 그림과 **Tap detected**, **Sign in to check in.**, “Sign in with Google, then tap again to print your sticker.”와 **Sign in with Google** 버튼을 함께 보여준다. 사진과 서비스 소개는 생략한다. 취소와 인증 실패에 따라 F2.2의 재시도 문구를 구분한다. |
 | C02 | 인증 후 현장 방문자 | **Tap again.** 사전 로그인이라면 **Tap here.** 잠금이 풀린 휴대폰과 K01을 크게 보여준다. |
 | C03 | 본인 작업 접수 | **Printing your sticker…** 상태만 갱신한다. 추가 입력을 요구하지 않는다. |
 | C04 | 본인 출력 확인 | **You’re checked in.** 등에 붙인 사진, **Stick it on your back before you climb.** 큰 라임색 버튼은 **View clips** 하나다. |

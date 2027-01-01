@@ -109,6 +109,8 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
     await page.route(session, route => route.fulfill(signedIn ? { status: 204 } : enabled))
     await page.goto(origin + address)
     assert.equal(await heading.textContent(), instruction)
+    assert.equal(await page.locator('header').textContent(), 'The Climb Seongsu')
+    assert.equal(await page.getByText('Tap detected').count(), 0)
     assert.ok(await page.getByRole('img', { name: 'Unlocked phone next to the station’s NFC mark' }).isVisible())
     assert.ok(await page.getByText('NFC', { exact: true }).isVisible())
     assert.deepEqual(await page.locator('p').allTextContents(), ['Hold your unlocked phone near the station’s NFC mark.', 'If a notification appears, open it.'])
@@ -148,13 +150,21 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       test(`${engine}: ${name} ${error || 'sign-in'} returns to ${step} without printing`, async t => {
         const { page, origin, starts, heading } = await open(t, 'dev', true)
         const requests = apiRequests(page)
+        if (address === station) await page.setViewportSize({ width: 320, height: 568 })
         await page.goto(origin + address + (error && '&error=' + error))
         assert.equal(await heading.textContent(), title)
         if (address === station) {
-          assert.equal(await page.locator('header').textContent(), 'The Climb Seongsu')
-          assert.ok(await page.getByText('Already signed in elsewhere? Sign in here too.').isVisible())
+          assert.ok(await page.getByText('Tap detected', { exact: true }).isVisible())
+          assert.ok(await page.getByText('Sign in with Google, then tap again to print your sticker.', { exact: true }).isVisible())
+          assert.equal(await page.locator('header').textContent(), '')
+          assert.equal(await page.getByText('Already signed in elsewhere? Sign in here too.').count(), 0)
+          assert.equal(await page.getByText(/ChalkCut records/).count(), 0)
+        } else {
+          assert.equal(await page.getByText('Tap detected').count(), 0)
+          assert.ok(await page.getByText('ChalkCut records your climbs so you can watch them at home.').isVisible())
         }
         assert.deepEqual(await page.getByRole('alert').allTextContents(), message ? [message] : [])
+        if (address === station) assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight))
         await page.getByRole('button', { name: action }).tap()
         const picker = page.getByRole('link', { name: 'Sign in as member ' + member })
         await picker.waitFor()
@@ -167,12 +177,43 @@ for (const [engine, browserType] of Object.entries({ chromium, webkit })) {
       })
     }
   }
+  test(`${engine}: station sign-in fits the first mobile viewport`, async t => {
+    const { page, origin, login } = await open(t, 'dev', true)
+    await page.goto(origin + station)
+    await login.waitFor()
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await Promise.all(Array.from(document.images, image => image.decode()))
+    })
+    assert.equal(await page.locator('main').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(212, 255, 39)')
+    assert.equal((await page.requests()).some(r => r.url().includes('/checkin/frames/')), false)
+    assert.ok(await login.isEnabled())
+    assert.equal(await login.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(255, 255, 255)')
+    const logo = page.getByRole('img', { name: 'ChalkCut' })
+    const drawings = page.locator('main svg[aria-hidden="true"]')
+    assert.equal(await drawings.count(), 2)
+    for (const [width, height] of [[402, 874], [390, 740], [375, 667], [320, 568]]) {
+      await page.setViewportSize({ width, height })
+      assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]), [width, height])
+      let bottom = 0
+      for (const [element, minHeight] of [[logo, 10], [drawings.first(), 120], [drawings.last(), 18],
+        [page.locator('h1'), 90], [page.locator('p'), 40], [login, 58]] as const) {
+        const box = await element.boundingBox()
+        assert.ok(box && box.height >= minHeight && box.y >= bottom && box.x >= 0 && box.x + box.width <= width)
+        bottom = box.y + box.height
+      }
+      assert.ok(bottom <= height)
+    }
+    await login.tap()
+    await page.getByRole('link', { name: 'Sign in as member A' }).waitFor()
+  })
   test(`${engine}: home signs in and returns to the first visit without printing`, async t => {
     const { page, origin, starts, login, heading } = await open(t, 'dev')
     const writes: string[] = []
     page.on('request', r => { if (r.method() !== 'GET') writes.push(r.url()) })
     await page.goto(origin)
     assert.equal(await heading.textContent(), 'Watch your climbs.')
+    assert.equal(await page.getByText('Tap detected').count(), 0)
     assert.ok(await page.getByText('ChalkCut records your climbs so you can watch them at home.').isVisible())
     assert.equal(await page.title(), 'ChalkCut')
     assert.ok(await page.locator('main').evaluate(el => Array.from(el.children).some(e => getComputedStyle(e).filter === 'grayscale(1)')))
