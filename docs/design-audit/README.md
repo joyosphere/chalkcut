@@ -3,7 +3,9 @@ index.html은 승인된 화면 8개를 실제 HTML에서 캡처한 로컬 보드
 
 [포스터 사전 로그인](../../apps/web/src/features/home.tsx)은 [태그 시안](nfc-prototype/tap/index.html)의 잠금이 풀린 휴대폰과 홀드 그림, NFC 표식을 사용한다. 첫 태깅 안내는 **Tap here.**이며 현장에서 다시 태깅할 때의 **Tap again.**과 구분한다.
 
-[현장 로그인](../../apps/web/src/features/home.tsx)은 태깅 후 로그인이 필요한 경우에만 승인된 C안을 쓴다. 라임색 바탕에 검은 워드마크와 휴대폰 그림을 놓고, 체크 표시 옆에 **Tap detected**를 쓴다. [작은 화면](../../apps/web/src/features/tap.css.ts)에서는 그림과 제목을 줄여 재태깅 안내와 흰색 로그인 버튼을 첫 화면에 유지한다. 홈과 포스터의 사진은 그대로 둔다.
+[현장 로그인](../../apps/web/src/features/home.tsx)은 태깅 후 로그인이 필요한 경우에만 승인된 C안을 쓴다. 라임색 바탕에 검은 워드마크와 휴대폰 그림을 놓고, 체크 표시 옆에 **Tap detected**를 쓴다. [작은 화면](../../apps/web/src/features/tap.css.ts)에서는 그림과 제목을 줄여 재태깅 안내와 흰색 로그인 버튼을 첫 화면에 유지한다.
+
+[로그인 전 홈](../../apps/web/src/features/photos.tsx)은 [승인 시안](nfc-prototype/home/home.js)의 비정형 틀과 흑백 처리, 세로 42% 초점을 유지한다. [사진 전환](../../packages/ui/src/primitives/photo-fade.ts)은 홈에서만 이동과 확대·축소를 더한다. 동작 줄이기를 켜면 첫 장을 고정하고 포스터 로그인은 항상 정지 사진을 쓴다.
 
 [격리 출력 안내](../../apps/checkin/src/features/print-guidance/view.tsx)는 [태그 시안](nfc-prototype/tap/index.html)의 프린터와 등 사진, [장애 시안](nfc-prototype/help/index.html)의 느낌표를 사용한다. 완료 화면에서는 스티커를 붙이기 전에 합성 이메일을 대조하도록 안내한다.
 
