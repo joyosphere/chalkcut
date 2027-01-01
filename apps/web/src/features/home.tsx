@@ -1,5 +1,6 @@
 /** @jsxImportSource preact */
 import { useLayoutEffect, useState } from 'preact/hooks'
+import { loginPhotos, Photos } from './photos'
 import * as css from './home.css'
 import * as tap from './tap.css'
 
@@ -39,7 +40,8 @@ function SignIn({ start, next }: { start: string; next: MemberDestination }) {
     {action}
   </main>
   return <>
-    <div class={css.photo} />
+    {next === 'home' ? <Photos className={css.photo} photos={loginPhotos} panZoomClass={css.climb} />
+      : <div class={`${css.photo} ${css.posterPhoto}`} />}
     <h1 class={css.title} tabIndex={-1}>Watch your climbs.</h1>
     <p class={css.copy}>ChalkCut records your climbs so you can watch them at home.</p>
     {alert}

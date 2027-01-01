@@ -1,23 +1,13 @@
 /** @jsxImportSource preact */
-import { observePhotoFade } from '@chalkcut/ui/photo-fade'
-import { frame } from '@chalkcut/ui/photo-fade.css'
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
+import { useLayoutEffect, useRef, useState } from 'preact/hooks'
 import { Home, type MemberDestination } from './home'
+import { loginPhotos, Photos } from './photos'
 import * as css from './entry.css'
 
 const gym = { slug: 'theclimb-seongsu', name: 'The Climb Seongsu' }
 export const checkinPath = `/gyms/${gym.slug}/checkin`
 const authStart = `/api/gyms/${gym.slug}/auth/google`
 const tabletPhotos = ['photo-0', 'photo-1', 'photo-2', 'photo-3']
-const loginPhotos = ['rear/action-3', 'gestures/shot-2', 'rear/action-0', 'gestures/shot-3',
-  'rear/action-1', 'gestures/shot-4', 'rear/action-2']
-
-function Photos({ className, photos }: { className: string; photos: string[] }) {
-  const root = useRef<HTMLDivElement>(null)
-  useEffect(() => root.current ? observePhotoFade(root.current) : undefined, [])
-  return <div ref={root} class={className} aria-hidden="true">{photos.map((photo, i) =>
-    <img key={photo} class={frame} src={`/checkin/frames/${photo}.webp`} alt="" data-current={i === 0 ? 'true' : undefined} />)}</div>
-}
 
 export function Entrance() {
   const [clips, setClips] = useState(false)
