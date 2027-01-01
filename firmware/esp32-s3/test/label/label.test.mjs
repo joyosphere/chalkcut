@@ -49,7 +49,31 @@ for (const [i, id] of ids.entries()) {
 }
 
 const [id] = ids, [[bits]] = patterns;
+const claim = memberKey => JSON.stringify({ memberKey, jobId: id, markerBits: bits, dictionaryVersion: 'trial-6x6' });
+for (const member of ['member-a', 'member-b']) {
+  test('member label ' + member, () => {
+    const [metadata, label] = run(id, bits, claim(member)).toString().split('\n');
+    assert.notEqual(metadata, 'rejected');
+    const length = label.length - 2;
+    assert.equal(metadata, `${length} ${length} 1 ${id}`);
+    const original = run(id, bits, 'valid').toString().split('\n')[1];
+    const prefix = original.slice(0, original.indexOf('^FO184,724'));
+    assert.ok(label.startsWith(prefix + '^FO184,724^ADN,18,10^FB1,1^FN1^FS^FN1^FD' + id +
+      '^FS^FH_^HV1,36,JOB[,]_0D_0A,L^FS'));
+    const hex = label.match(/\^FO256,724\^ADN,18,10\^FH_\^FD([_0-9A-F]+)\^FS\^PQ1\^XZ#$/)[1];
+    assert.ok(Buffer.from(hex.replaceAll('_', ''), 'hex').toString() === member + '@example.invalid');
+  });
+}
+
+test('reject unknown or repeated member keys and missing mandatory fields', () => {
+  for (const data of [claim('member-c'), claim('member-a@example.invalid'), claim('^XZ'), claim(''), claim(null),
+    claim('member-a').replace('{', '{"memberKey":"member-b",'), claim('member-a').replace(/"markerBits":"[01]+",/, '')]) {
+    assert.equal(run(id, bits, data).toString(), 'rejected');
+  }
+});
+
 for (const [name, uuid = id, marker = bits] of [
+  ['unknown-member'],
   ['empty', id, ''], ['35 bits', id, bits.slice(1)], ['37 bits', id, bits + '0'],
   ['nonbinary', id, bits.slice(0, 35) + '2'], ['uppercase', id.toUpperCase()],
   ['wrong version', id.replace('-7', '-4')], ['wrong variant', id.replace('-9', '-c')],

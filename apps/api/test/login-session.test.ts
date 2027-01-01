@@ -13,7 +13,8 @@ import { issueStickerLabel } from '../issue-sticker-label.js';
 import type { TrialPrinter, TrialReporter } from '../nfc-checkin/types.js';
 import { mediaStore, memberClips } from './fixtures/member-clips.js';
 import { localIssuer } from './local-issuer.js';
-import { loopback } from './support/station-https.js';
+import { listen, loopback, trialTls } from './support/station-https.js';
+import { stationQueue } from './support/station-queue.js';
 
 const host = process.env.CHALKCUT_TEST_SOCKET;
 if (!host || !/^\/tmp\/chalkcut-pg\.[A-Za-z0-9]+$/.test(host)) throw Error('Use npm test for a private PostgreSQL cluster');
@@ -1365,17 +1366,94 @@ async function stationTrial(t: TestContext, windowMs: 15000 | 30000 = 15000,
 }
 const empty = (status: number) => [status, 'no-store', ''];
 
-async function queuedTrial(t: TestContext, pool = db) {
-  const secret = token();
+async function trialPrinter() {
   const printer = { stationId: randomUUIDv7(), gymId: randomUUIDv7(), printerId: randomUUIDv7() };
   await db.query('TRUNCATE station_trial.gyms, station_trial.printers, station_trial.queue, station_trial.claims, station_trial.attempts');
   await db.query('INSERT INTO station_trial.gyms SELECT $1, id FROM gyms WHERE slug = $2', [printer.gymId, options.gym]);
   await db.query('INSERT INTO station_trial.printers VALUES ($1, $2)', [printer.printerId, printer.gymId]);
+  return printer;
+}
+
+async function queuedTrial(t: TestContext, pool = db) {
+  const secret = token(), printer = await trialPrinter();
   const { send } = await loopback(t, pool, () => [{ ...printer, tokenHash: digest(secret) }], secret);
   return { ...await stationTrial(t, 15000, printer, pool), receive: () => send('/trial/claim') };
 }
 
 const guidance = '/api/nfc/print-guidance?jobId=';
+const markers = ['001101100111110100001010011101101000', '100000000010100011011001111000001001'];
+async function memberQueue(t: TestContext, dictionaryVersion = 'trial-6x6', patterns = markers) {
+  const secret = token(), printer = await trialPrinter();
+  const trial = await stationTrial(t, 15000, printer);
+  Object.assign(trial.nfcTrial, { dictionaryVersion, markers: patterns });
+  const { server, report } = stationQueue({ db, station: printer.stationId, printer, tokenHash: digest(secret),
+    tls: trialTls, report: trial.report });
+  const { send } = await listen(t, server, secret);
+  async function enqueue(subject: string, markerBits = markers[0]) {
+    const email = subject + '@example.invalid';
+    provider.setSubject(subject);
+    provider.setEmailClaims({ email, email_verified: true });
+    const cookie = pair(await callback()).join('; ');
+    const { rows: [user] } = await db.query('SELECT user_id FROM auth_identities WHERE subject = $1', [subject]);
+    trial.verifiedEmails.set(user.user_id, email);
+    const headers = { cookie, origin: options.login.origin.origin, 'x-checkin-action': 'issue' };
+    const res = await fetch(trial.url, { method: 'POST', headers, body: trial.touch() });
+    assert.equal(res.status, 201);
+    const path = required(res.headers.get('location'));
+    trial.verifiedEmails.clear();
+    const read = async () => (await fetch(new URL(path, trial.url), { headers: { cookie } })).json();
+    return { job: { jobId: path.slice(guidance.length), memberKey: subject, markerBits, dictionaryVersion }, read, email };
+  }
+  return { enqueue, send, report, receive: () => send('/trial/claim') };
+}
+
+test('Member queue: only the bound station receives both member labels in issue order', async t => {
+  const { enqueue, send, receive } = await memberQueue(t);
+  assert.equal((await receive()).status, 204);
+  const a = await enqueue('member-a'), b = await enqueue('member-b', markers[1]);
+  assert.equal((await send('/trial/claim', { headers: { authorization: 'Bearer ' + token() } })).status, 403);
+  for (const { job } of [a, b]) {
+    const res = await receive();
+    assert.equal(res.status, 200);
+    assert.deepEqual(JSON.parse(res.text), job);
+  }
+  assert.equal((await receive()).status, 204);
+});
+
+test('Member queue: one claim and one attempt stay pending until the matching device result', async t => {
+  const { enqueue, send, receive, report } = await memberQueue(t);
+  const { job, read, email } = await enqueue('member-b');
+  const claims = await Promise.all([receive(), receive()]);
+  assert.deepEqual(claims.map(r => r.status).sort(), [200, 204]);
+  const attempt = '/trial/attempt/' + job.jobId;
+  assert.equal((await send(attempt, { headers: {} })).status, 403);
+  assert.equal((await send(attempt)).status, 204);
+  assert.equal((await send(attempt)).status, 403);
+  assert.equal((await receive()).status, 204);
+  assert.deepEqual(await read(), { status: 'pending' });
+  await report(job.jobId, 'start');
+  now += 3;
+  await report(job.jobId, clean(randomUUIDv7()));
+  assert.deepEqual(await read(), { status: 'pending' });
+  await report(job.jobId, clean(job.jobId));
+  assert.ok(isDeepStrictEqual(await read(), { status: 'printed', email }));
+  assert.deepEqual(JSON.parse(claims.find(r => r.status === 200)!.text), job);
+});
+
+for (const [name, subject, version, patterns] of [
+  ['unknown member', 'member-c', 'trial-6x6', markers],
+  ['wrong dictionary', 'member-a', 'v1', markers],
+  ['short pattern', 'member-b', 'trial-6x6', ['0001']],
+] as const) {
+  test('Member queue: refuse without retransmission for ' + name, async t => {
+    const { enqueue, receive } = await memberQueue(t, version, [...patterns]);
+    await enqueue(subject);
+    const res = await receive();
+    assert.deepEqual([res.status, res.text.length], [403, 0]);
+    assert.equal((await receive()).status, 204);
+  });
+}
+
 async function guidanceTrial(t: TestContext) {
   const trial = await queuedTrial(t), cookie = await member();
   trial.verifiedEmails.set(await memberA(), 'member@example.invalid');

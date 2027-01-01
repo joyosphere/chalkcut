@@ -34,9 +34,8 @@ static bool identifier(Cursor *c, char *dest, size_t capacity) {
 
 static bool parse(Cursor c, StationJob *job) {
     if (!take(&c, '{')) return false;
-    for (int i = 0; i < 3; i++) {
+    do {
         char key[sizeof "dictionaryVersion"];
-        if (i && !take(&c, ',')) return false;
         if (!identifier(&c, key, sizeof key) || !take(&c, ':')) return false;
         // Values cannot be empty, so a populated field also marks a duplicate.
         if (!strcmp(key, "jobId")) {
@@ -46,9 +45,15 @@ static bool parse(Cursor c, StationJob *job) {
         } else if (!strcmp(key, "dictionaryVersion")) {
             if (job->dictionary_version[0] ||
                 !identifier(&c, job->dictionary_version, sizeof job->dictionary_version)) return false;
+        } else if (!strcmp(key, "memberKey")) {
+            char value[sizeof "member-a"];
+            if (job->member || !identifier(&c, value, sizeof value)) return false;
+            if (!strcmp(value, "member-a")) job->member = 'a';
+            else if (!strcmp(value, "member-b")) job->member = 'b';
+            else return false;
         } else return false;
-    }
-    if (!take(&c, '}')) return false;
+    } while (take(&c, ','));
+    if (!job->id[0] || !job->marker_bits[0] || !job->dictionary_version[0] || !take(&c, '}')) return false;
     whitespace(&c);
     return c.next == c.end;
 }
