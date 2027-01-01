@@ -305,7 +305,14 @@ node_modules/.bin/tsc -p apps/api && cat "$hash_file" - | node apps/api/.build/t
 
 [API 시험 준비](#api와-체크인-테스트)를 마치고 저장소 루트에서 `npm test -w @chalkcut/api`를 실행한다. [가상 스테이션 시험](test/virtual-station.test.ts)은 전용 임시 DB와 로컬 HTTPS를 사용한다. WebKit과 Chromium에서 각각 새 모바일 세션을 열고 [가상 버튼](../../firmware/esp32-s3/sen21274.mjs)을 한 번 누를 때마다 새 주소를 연다.
 
-- [시험 설정](test/support/virtual-station.ts)에서만 개발 로그인에 성공한 회원을 단기 쿠키로 확인하고, 그 회원의 합성 이메일로 `issueLogin`을 호출해 기기 세션을 발급한다. 취소와 실패는 해당 복귀 주소를 열어 재현한다. 일반 개발 로그인 설정은 그대로다.
+- [가상 스테이션](test/support/virtual-station.ts)은 [격리 회원 설정](test/support/member-trial.ts)에서 개발 로그인에 성공한 회원을 단기 쿠키로 확인하고, 그 회원의 합성 이메일로 `issueLogin`을 호출해 기기 세션을 발급한다. 취소와 실패는 해당 복귀 주소를 열어 재현한다. 일반 개발 로그인 설정은 그대로다.
 - 첫 주소 재사용, 로그인 복귀, 새로고침과 상태 조회로는 출력 작업이 생기지 않는다. 미인수 상태에서 새로 태그하면 같은 조회 경로를 돌려준다. 다른 회원의 경로를 조회하면 빈 404를 반환한다.
 - 첫 작업의 응답이 10초 동안 없으면 데스크로 안내한다. 다음 회원의 작업을 처리한 뒤 첫 회원이 새로 태그하면 기존 무늬로 작업을 하나 추가한다. 인수와 시도 기록은 실제 로컬 대기열에 남기고 출력 응답과 시간만 모사한다.
 - 접촉 중첩과 지연은 `node --test firmware/esp32-s3/test/boot-contact.test.mjs`로, 재부팅과 응답 유실은 [스테이션 호스트 시험](../../firmware/esp32-s3/README.md#스테이션-격리-시험-앱)으로 따로 확인한다. 실제 Google 인증, 휴대폰의 NFC 인식, 장비 연결과 실물 출력은 이 검사로 확인할 수 없다.
+
+## 격리 회원과 영상함
+
+같은 명령으로 [회원별 영상함 시험](test/member-trial.test.ts)을 별도 임시 DB에서 실행한다. 홈은 **Welcome.**, 포스터는 **Tap here.**, 현장은 **Tap again.**, 영상함은 **No clips yet.**으로 돌아온다. 로그인만으로는 출력하지 않는다. 포스터로 로그인한 회원이 새로 태그하면 가상 스테이션이 작업을 처리한다. 회원이 완료 화면에서 **View clips**를 눌러야 영상함이 열린다.
+
+- 로컬 HTTPS 서버에서 `await memberTrial({ db, gym, now, samples })`로 회원 API를 만든다. 반환한 `api`에 `installNfcTrial`을 등록할 때 같은 DB와 시계, 반환한 `owner`와 `verifiedEmails`를 전달한다. 호출자가 `app.init()`, `api.ready()`를 기다리고 종료 시 `app.close()`와 `db.end()`를 호출한다.
+- 새 DB는 빈 영상함에서 시작한다. 합성 영상을 볼 때만 `samples`에 `Map<string, Buffer>`를 전달한다. [시험 예제](test/member-trial.test.ts)처럼 로그인한 회원의 DB 식별자와 현재 시각으로 [클립](test/fixtures/member-clips.ts)을 만들고, `private/<id>/thumbnail`에는 합성 JPEG를, `private/<id>/original`에는 합성 MP4를 넣고 두 파일의 저장을 기록한다. 실제 영상함 API가 소유권과 보존 기간을 확인한 뒤에만 바이트를 읽는다. 목록과 파일의 HTTP 날짜도 시험 시계를 따른다.
