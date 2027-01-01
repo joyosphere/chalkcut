@@ -13,6 +13,9 @@ build = Path(sys.argv.pop())
 station = "--station" in sys.argv
 if station:
     sys.argv.remove("--station")
+boot_tap = "--boot-tap" in sys.argv
+if boot_tap:
+    sys.argv.remove("--boot-tap")
 response = "--response" in sys.argv
 if response:
     sys.argv.remove("--response")
@@ -36,6 +39,10 @@ class Common:
 
 
 class Station:
+    def test_boot_tap_opt_in(self):
+        app = (build / args["flash_files"]["0x110000"]).read_bytes()
+        self.assertEqual(b"CHALKCUT_TAP" in app, boot_tap)
+
     def test_inputs(self):
         app = (build / args["flash_files"]["0x110000"]).read_bytes()
         cache = (build / "CMakeCache.txt").read_text().splitlines()
