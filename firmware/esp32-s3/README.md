@@ -714,6 +714,8 @@ sh test/boot_tap.sh -fsanitize=address,undefined -fno-sanitize-recover=all
 
 [시험](test/station_trial.c)은 가상 USB와 서버, 시계, NVS를 사용한다. 무응답·오류·잔여 작업, 복구 뒤 다음 작업, 재부팅 뒤 중복 ID, 시리얼 입력 거절·유실과 저장 실패를 검사한다. UART 드라이버, USB 할당, Wi-Fi와 TLS의 실제 동작은 확인하지 않았다.
 
+`clean`, `refused`, `unknown`에서는 [회원 대기열](../../apps/api/README.md#회원-대기열과-스테이션-연결)이 읽는 결과 한 줄을 대조한다. 출력 후보, 미전송, 결과 불명 모두 같은 작업 ID와 시도 보고 여부, 전송 함수 진입 여부를 포함한다.
+
 ```sh
 set -e
 out=$(mktemp -d)

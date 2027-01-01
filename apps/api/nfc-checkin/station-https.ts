@@ -8,7 +8,7 @@ import type { TrialReporter } from './types.js';
 const attemptPrefix = '/trial/attempt/';
 
 export function trialStationHttps(db: Pool, current: () => unknown, tls: { key: Buffer; cert: string },
-  label?: TrialReporter['memberKey']) {
+  report?: TrialReporter) {
   const claim = trialStationClaim(db, current);
   const attempt = trialStationAttempt(db, current);
   const server = createServer({ key: tls.key, cert: tls.cert }, async (req, res) => {
@@ -25,8 +25,10 @@ export function trialStationHttps(db: Pool, current: () => unknown, tls: { key: 
       const job = await claim(req);
       if (job === 'denied') return empty(403);
       if (!job) return empty(204);
-      const memberKey = label?.(job.jobId);
-      if (label && (!memberKey || job.dictionaryVersion !== 'trial-6x6' || !/^[01]{36}$/.test(job.markerBits))) {
+      report?.claimed(job.jobId);
+      const memberKey = report?.memberKey(job.jobId);
+      if (report && (!memberKey || job.dictionaryVersion !== 'trial-6x6' || !/^[01]{36}$/.test(job.markerBits))) {
+        report.disconnect();
         return empty(403);
       }
       res.setHeader('Content-Type', 'application/json');
