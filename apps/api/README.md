@@ -316,3 +316,11 @@ node_modules/.bin/tsc -p apps/api && cat "$hash_file" - | node apps/api/.build/t
 
 - 로컬 HTTPS 서버에서 `await memberTrial({ db, gym, now, samples })`로 회원 API를 만든다. 반환한 `api`에 `installNfcTrial`을 등록할 때 같은 DB와 시계, 반환한 `owner`와 `verifiedEmails`를 전달한다. 호출자가 `app.init()`, `api.ready()`를 기다리고 종료 시 `app.close()`와 `db.end()`를 호출한다.
 - 새 DB는 빈 영상함에서 시작한다. 합성 영상을 볼 때만 `samples`에 `Map<string, Buffer>`를 전달한다. [시험 예제](test/member-trial.test.ts)처럼 로그인한 회원의 DB 식별자와 현재 시각으로 [클립](test/fixtures/member-clips.ts)을 만들고, `private/<id>/thumbnail`에는 합성 JPEG를, `private/<id>/original`에는 합성 MP4를 넣고 두 파일의 저장을 기록한다. 실제 영상함 API가 소유권과 보존 기간을 확인한 뒤에만 바이트를 읽는다. 목록과 파일의 HTTP 날짜도 시험 시계를 따른다.
+
+## 로컬 태깅과 모바일 창 연결
+
+1. 격리 시험에서만 [`createAsideBridge(tap)`](test/support/aside-bridge.ts)의 `plugin`을 Vite에 추가한다. 서버는 `127.0.0.1`에만 열고, `tap()`은 새 접촉에서 얻은 소문자 16진수 64자만 반환한다.
+2. 회원마다 새 시크릿 세션에서 같은 서버의 `pair()` 경로를 402×874 최상위 창으로 연다. 시작 주소는 한 번만 쓸 수 있다. 시작 주소와 태깅 주소를 기록하지 않는다. 새로 연결하면 이전 창의 수신은 끝난다.
+3. `html[data-aside=ready]`가 나타나면 줄바꿈을 제거한 완전한 한 줄을 `line(text)`에 전달한다. 정확히 `CHALKCUT_TAP`일 때만 창이 현장 진입 주소를 연다. 연결이 없을 때 들어온 입력은 버린다. 로그인 뒤에는 다시 태그한다.
+4. `html[data-aside=error]`와 콘솔 경고가 뜨면 창을 숨겼다가 다시 연다. 첫 연결에서 응답을 잃으면 이미 사용한 시작 주소로는 연결할 수 없다. 창을 다시 열어도 오류가 남으면 `pair()`를 다시 호출하고 새 시크릿 세션에서 새 시작 주소를 연다.
+5. `npm test -w @chalkcut/api`의 [모바일 시험](test/aside-bridge.test.ts)은 Chromium과 WebKit에서 합성 신호와 미로그인 응답을 사용한다. 실제 Aside 실행과 직렬 입력, Google 인증과 인쇄는 별도 확인한다.
